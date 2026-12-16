@@ -1,0 +1,17 @@
+JudoDesk.spec
+persone.db
+build/JudoDesk/Analysis-00.toc
+build/JudoDesk/base_library.zip
+build/JudoDesk/EXE-00.toc
+build/JudoDesk/JudoDesk.pkg
+build/JudoDesk/PKG-00.toc
+build/JudoDesk/PYZ-00.pyz
+build/JudoDesk/PYZ-00.toc
+build/JudoDesk/warn-JudoDesk.txt
+build/JudoDesk/xref-JudoDesk.html
+build/JudoDesk/localpycs/pyimod01_archive.pyc
+build/JudoDesk/localpycs/pyimod02_importers.pyc
+build/JudoDesk/localpycs/pyimod03_ctypes.pyc
+build/JudoDesk/localpycs/pyimod04_pywin32.pyc
+build/JudoDesk/localpycs/struct.pyc
+dist/JudoDesk.exe
