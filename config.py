@@ -1,6 +1,6 @@
-#Impostazioni e costanti dell'applicazione. Qui si cambiano scadenze e percorsi.
-import os # per informazioni relative al sistema operativo
-import sys # per informazioni relative all'esecuzione del programma
+"""Impostazioni e costanti dell'applicazione. Qui si cambiano importi, scadenze e percorsi."""
+import os
+import sys
 
 # Il database sta accanto al programma (o all'.exe una volta impacchettato)
 BASE_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
@@ -22,4 +22,5 @@ COLORI_STATO = {
     "Scaduto": "#c0392b",
 }
 
-FILTRI = ["Tutti", "Certificato valido", "In scadenza", "Scaduto", "Pagamento in ritardo"]
+# Modi in cui si può ordinare la lista delle persone
+ORDINAMENTI = ["Alfabetico", "Scadenza certificato", "Ultima modifica", "Scadenza bonifico"]

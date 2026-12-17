@@ -1,9 +1,10 @@
 # Tutto ciò che riguarda il database SQLite: due sole tabelle, persone e bonifici
 import sqlite3
+from contextlib import contextmanager
 from datetime import date, timedelta
 
 from config import DB_PATH, GIORNI_PREAVVISO
-from pagamenti import stagione_di, scadenza_rata, stato_pagamento
+from pagamenti import stagione_di, etichetta_stagione, scadenza_rata, stato_pagamento
 
 # annuale: 1 = abbonamento annuale, 0 = a 3 rate, NULL = nessun abbonamento registrato
 SQL_PERSONE = """
@@ -16,7 +17,7 @@ SQL_PERSONE = """
         annuale INTEGER CHECK (annuale IN (0, 1))
     )"""
 
-# Un record per ogni bonifico fatto 
+# Un record per ogni bonifico fatto
 # stagione = anno di inizio stagione; rata = 0 per l'annuale, 1..3 per le rate
 SQL_BONIFICI = """
     CREATE TABLE IF NOT EXISTS bonifici (
@@ -33,46 +34,19 @@ SQL_BONIFICI = """
 def init_db():
     con = sqlite3.connect(DB_PATH)
     con.execute(SQL_PERSONE)
-    _migra_annuale_in_persone(con)
     con.execute(SQL_BONIFICI)
-    _migra_bonifici_senza_importo(con)
 
-    _inserisci_persone_esempio(con)
-    _inserisci_pagamenti_esempio(con)
+    # Gli abbonamenti d'esempio vanno solo alle persone d'esempio appena inserite:
+    # una persona creata dall'utente senza abbonamento deve restare senza.
+    if _inserisci_persone_esempio(con):
+        _inserisci_pagamenti_esempio(con)
     con.commit()
     con.close()
 
 
-def _colonne(con, tabella):
-    return [r[1] for r in con.execute(f"PRAGMA table_info({tabella})")]
-
-
-def _migra_annuale_in_persone(con):
-    """Vecchio schema: l'informazione 'annuale' stava nella tabella pagamenti. La porta in persone."""
-    if "annuale" not in _colonne(con, "persone"):
-        con.execute("ALTER TABLE persone ADD COLUMN annuale INTEGER CHECK (annuale IN (0, 1))")
-    if _colonne(con, "pagamenti"):
-        con.execute(
-            "UPDATE persone SET annuale = (SELECT annuale FROM pagamenti WHERE persona_id = persone.id)"
-        )
-        con.execute("DROP TABLE pagamenti")
-
-
-def _migra_bonifici_senza_importo(con):
-    """Vecchio schema: i bonifici avevano anche la colonna importo. La toglie."""
-    if "importo" in _colonne(con, "bonifici"):
-        con.execute("ALTER TABLE bonifici RENAME TO bonifici_old")
-        con.execute(SQL_BONIFICI)
-        con.execute(
-            "INSERT INTO bonifici (id, persona_id, stagione, rata, data) "
-            "SELECT id, persona_id, stagione, rata, data FROM bonifici_old"
-        )
-        con.execute("DROP TABLE bonifici_old")
-
-
-def _inserisci_persone_esempio(con):
+def _inserisci_persone_esempio(con):  # inserisce gli esempi solo se non ci sono persone; ritorna True se li ha inseriti
     if con.execute("SELECT COUNT(*) FROM persone").fetchone()[0] != 0:
-        return
+        return False
     oggi = date.today()
     esempi = [
         ("Mario", "Rossi", oggi - timedelta(days=3), oggi + timedelta(days=200)),
@@ -89,15 +63,43 @@ def _inserisci_persone_esempio(con):
         ("Valentina", "Greco", oggi - timedelta(days=9), oggi + timedelta(days=240)),
         ("Alessandro", "Bruno", oggi - timedelta(days=12), oggi + timedelta(days=28)),
         ("Martina", "Gallo", oggi - timedelta(days=4), oggi + timedelta(days=400)),
+        ("Mario2", "Rossi", oggi - timedelta(days=3), oggi + timedelta(days=200)),
+        ("Giulia2", "Bianchi", oggi - timedelta(days=10), oggi + timedelta(days=15)),
+        ("Luca2", "Verdi", oggi - timedelta(days=40), oggi - timedelta(days=20)),
+        ("Anna2", "Neri", oggi - timedelta(days=1), oggi + timedelta(days=365)),
+        ("Paolo2", "Ferrari", oggi - timedelta(days=7), oggi + timedelta(days=90)),
+        ("Sara2", "Russo", oggi - timedelta(days=22), oggi + timedelta(days=25)),
+        ("Marco2", "Esposito", oggi - timedelta(days=60), oggi - timedelta(days=100)),
+        ("Elena2", "Romano", oggi - timedelta(days=2), oggi + timedelta(days=310)),
+        ("Davide2", "Colombo", oggi - timedelta(days=15), oggi + timedelta(days=5)),
+        ("Chiara2", "Ricci", oggi - timedelta(days=5), oggi + timedelta(days=150)),
+        ("Francesco2", "Marino", oggi - timedelta(days=30), oggi - timedelta(days=3)),
+        ("Valentina2", "Greco", oggi - timedelta(days=9), oggi + timedelta(days=240)),
+        ("Alessandro2", "Bruno", oggi - timedelta(days=12), oggi + timedelta(days=28)),
+        ("Martina2", "Gallo", oggi - timedelta(days=4), oggi + timedelta(days=400)),
+        ("Mario3", "Rossi", oggi - timedelta(days=3), oggi + timedelta(days=200)),
+        ("Giulia3", "Bianchi", oggi - timedelta(days=10), oggi + timedelta(days=15)),
+        ("Luca3", "Verdi", oggi - timedelta(days=40), oggi - timedelta(days=20)),
+        ("Anna3", "Neri", oggi - timedelta(days=1), oggi + timedelta(days=365)),
+        ("Paolo3", "Ferrari", oggi - timedelta(days=7), oggi + timedelta(days=90)),
+        ("Sara3", "Russo", oggi - timedelta(days=22), oggi + timedelta(days=25)),
+        ("Marco3", "Esposito", oggi - timedelta(days=60), oggi - timedelta(days=100)),
+        ("Elena3", "Romano", oggi - timedelta(days=2), oggi + timedelta(days=310)),
+        ("Davide3", "Colombo", oggi - timedelta(days=15), oggi + timedelta(days=5)),
+        ("Chiara3", "Ricci", oggi - timedelta(days=5), oggi + timedelta(days=150)),
+        ("Francesco3", "Marino", oggi - timedelta(days=30), oggi - timedelta(days=3)),
+        ("Valentina3", "Greco", oggi - timedelta(days=9), oggi + timedelta(days=240)),
+        ("Alessandro3", "Bruno", oggi - timedelta(days=12), oggi + timedelta(days=28)),
+        ("Martina3", "Gallo", oggi - timedelta(days=4), oggi + timedelta(days=400)),
     ]
     con.executemany(
         "INSERT INTO persone (nome, cognome, ultima_modifica, scadenza_certificato) VALUES (?,?,?,?)",
         [(n, c, m.isoformat(), s.isoformat()) for n, c, m, s in esempi],
     )
+    return True
 
 
-def _inserisci_pagamenti_esempio(con):
-    """Assegna un abbonamento (e dei bonifici d'esempio) alle persone che non ne hanno uno."""
+def _inserisci_pagamenti_esempio(con):  # Assegna un abbonamento (e dei bonifici d'esempio) alle persone che non ne hanno uno
     oggi = date.today()
     s = stagione_di(oggi)
 
@@ -118,7 +120,7 @@ def _inserisci_pagamenti_esempio(con):
 
     ids = [r[0] for r in con.execute("SELECT id FROM persone WHERE annuale IS NULL ORDER BY id")]
     for i, pid in enumerate(ids):
-        annuale, pagati = scenari[i % len(scenari)]
+        annuale, pagati = scenari[i % len(scenari)]  # a tutti gli id da uno scenario in sequenza
         con.execute("UPDATE persone SET annuale=? WHERE id=?", (int(annuale), pid))
         ritardo_giorni = timedelta(days=(i * 2) % 6)  # il bonifico arriva qualche giorno dopo la scadenza
 
@@ -143,53 +145,218 @@ def _inserisci_pagamenti_esempio(con):
 
 
 # --- Scritture ---
-def registra_bonifico(persona_id, stagione, rata, data):
-    """Registra la data di un bonifico (rata = 0 per l'annuale, 1..3 per le rate).
-    Se esiste già un bonifico per quella quota, la data viene sostituita."""
+class ErroreDati(Exception):
+    """Operazione non consentita: il messaggio è scritto per essere mostrato all'utente
+    (per esempio in una finestra di avviso). Quando viene sollevata, nulla è stato modificato."""
+
+
+@contextmanager
+def _transazione():
+    """Apre il database; se tutto va bene salva, se c'è un errore annulla ogni modifica."""
     con = sqlite3.connect(DB_PATH)
-    con.execute(
-        "INSERT OR REPLACE INTO bonifici (persona_id, stagione, rata, data) VALUES (?,?,?,?)",
-        (persona_id, stagione, rata, data.isoformat()),
-    )
-    con.commit()
-    con.close()
+    try:
+        yield con
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def _pulisci(testo):
+    """Toglie gli spazi in eccesso: '  Mario   Rossi ' -> 'Mario Rossi'."""
+    return " ".join((testo or "").split())
+
+
+def _nome_quota(rata):
+    return "annuale" if rata == 0 else f"rata {rata}"
+
+
+def _controlla_data(d):
+    if not isinstance(d, date):
+        raise ErroreDati("Data non valida.")
+
+
+def _tocca(con, persona_id):
+    """Aggiorna la data di ultima modifica della persona a oggi."""
+    con.execute("UPDATE persone SET ultima_modifica=? WHERE id=?", (date.today().isoformat(), persona_id))
+
+
+def _tipo_abbonamento(con, persona_id):
+    """Ritorna 1 (annuale), 0 (a rate) o None (nessun abbonamento). Errore se la persona non esiste."""
+    riga = con.execute("SELECT annuale FROM persone WHERE id=?", (persona_id,)).fetchone()
+    if riga is None:
+        raise ErroreDati("Persona non trovata.")
+    return riga[0]
+
+
+# -- Persone --
+def aggiungi_persona(nome, cognome):
+    """Crea una persona (senza abbonamento né certificato). La coppia nome-cognome deve essere unica,
+    senza distinguere maiuscole/minuscole. Ritorna l'id della nuova persona."""
+    nome, cognome = _pulisci(nome), _pulisci(cognome)
+    if not nome or not cognome:
+        raise ErroreDati("Nome e cognome sono obbligatori.")
+    with _transazione() as con:
+        for n, c in con.execute("SELECT nome, cognome FROM persone"):
+            if n.casefold() == nome.casefold() and c.casefold() == cognome.casefold():
+                raise ErroreDati(f"Esiste già una persona chiamata {nome} {cognome}.")
+        cur = con.execute(
+            "INSERT INTO persone (nome, cognome, ultima_modifica) VALUES (?,?,?)",
+            (nome, cognome, date.today().isoformat()),
+        )
+        return cur.lastrowid
+
+
+def elimina_persona(persona_id):
+    """Elimina la persona e tutti i suoi bonifici."""
+    with _transazione() as con:
+        _tipo_abbonamento(con, persona_id)  # solo per controllare che esista
+        con.execute("DELETE FROM bonifici WHERE persona_id=?", (persona_id,))
+        con.execute("DELETE FROM persone WHERE id=?", (persona_id,))
+
+
+def aggiorna_scadenza_certificato(persona_id, data):
+    """Imposta la nuova scadenza del certificato medico (data = oggetto date)."""
+    _controlla_data(data)
+    with _transazione() as con:
+        _tipo_abbonamento(con, persona_id)
+        con.execute("UPDATE persone SET scadenza_certificato=? WHERE id=?", (data.isoformat(), persona_id))
+        _tocca(con, persona_id)
+
+
+def imposta_abbonamento(persona_id, annuale):
+    """Imposta il tipo di abbonamento (True = annuale, False = a rate).
+    Se la persona ha già bonifici nella stagione corrente non si può cambiare: solleva ErroreDati
+    con l'avviso di sistemare prima i bonifici. Ritorna True se è cambiato qualcosa."""
+    nuovo = int(bool(annuale))
+    with _transazione() as con:
+        attuale = _tipo_abbonamento(con, persona_id)
+        if attuale == nuovo:
+            return False
+        if attuale is not None:  # la prima volta (nessun abbonamento) non c'è nulla da controllare
+            s = stagione_di(date.today())
+            presenti = [r for (r,) in con.execute(
+                "SELECT rata FROM bonifici WHERE persona_id=? AND stagione=? ORDER BY rata", (persona_id, s))]
+            if presenti:
+                da, a = ("annuale", "a rate") if attuale else ("a rate", "annuale")
+                quote = ", ".join(_nome_quota(r) for r in presenti)
+                raise ErroreDati(
+                    f"Per passare dall'abbonamento {da} a quello {a} devi prima modificare i bonifici "
+                    f"della stagione {etichetta_stagione(s)} (registrati: {quote}). "
+                    "Elimina o correggi i bonifici e poi ripeti il cambio."
+                )
+        con.execute("UPDATE persone SET annuale=? WHERE id=?", (nuovo, persona_id))
+        _tocca(con, persona_id)
+        return True
+
+
+# -- Bonifici --
+def aggiungi_bonifico(persona_id, stagione, rata, data):
+    """Registra un bonifico (rata = 0 per l'annuale, 1..3 per le rate).
+    Regole: un solo bonifico per persona-stagione-rata; l'annuale ne ha uno solo (rata 0);
+    a rate vanno registrati in ordine 1, 2, 3 e non oltre."""
+    _controlla_data(data)
+    with _transazione() as con:
+        annuale = _tipo_abbonamento(con, persona_id)
+        if annuale is None:
+            raise ErroreDati("Imposta prima il tipo di abbonamento della persona.")
+        etichetta = etichetta_stagione(stagione)
+
+        if annuale:
+            if rata != 0:
+                raise ErroreDati("L'abbonamento annuale prevede un solo bonifico (annuale) per stagione.")
+        elif rata not in (1, 2, 3):
+            raise ErroreDati("L'abbonamento a rate prevede 3 rate: il numero di rata deve essere 1, 2 o 3.")
+
+        presenti = {r for (r,) in con.execute(
+            "SELECT rata FROM bonifici WHERE persona_id=? AND stagione=?", (persona_id, stagione))}
+        if rata in presenti:
+            raise ErroreDati(f"Il bonifico ({_nome_quota(rata)}) della stagione {etichetta} è già registrato.")
+        if not annuale:
+            prossima = next((n for n in (1, 2, 3) if n not in presenti), None)
+            if prossima is None:
+                raise ErroreDati(f"Tutte e 3 le rate della stagione {etichetta} sono già registrate.")
+            if rata != prossima:
+                raise ErroreDati(f"Le rate vanno registrate in ordine: prima va registrata la rata {prossima}.")
+
+        con.execute(
+            "INSERT INTO bonifici (persona_id, stagione, rata, data) VALUES (?,?,?,?)",
+            (persona_id, stagione, rata, data.isoformat()),
+        )
+        _tocca(con, persona_id)
+
+
+def modifica_data_bonifico(persona_id, stagione, rata, nuova_data):
+    """Cambia la data di un bonifico già registrato."""
+    _controlla_data(nuova_data)
+    with _transazione() as con:
+        cur = con.execute(
+            "UPDATE bonifici SET data=? WHERE persona_id=? AND stagione=? AND rata=?",
+            (nuova_data.isoformat(), persona_id, stagione, rata),
+        )
+        if cur.rowcount == 0:
+            raise ErroreDati("Bonifico non trovato.")
+        _tocca(con, persona_id)
+
+
+def elimina_bonifico(persona_id, stagione, rata):
+    """Elimina un bonifico. Per tenere valido l'ordine delle rate si può eliminare solo
+    l'ultima rata registrata della stagione."""
+    with _transazione() as con:
+        esiste = con.execute(
+            "SELECT 1 FROM bonifici WHERE persona_id=? AND stagione=? AND rata=?", (persona_id, stagione, rata)
+        ).fetchone()
+        if not esiste:
+            raise ErroreDati("Bonifico non trovato.")
+        successive = [r for (r,) in con.execute(
+            "SELECT rata FROM bonifici WHERE persona_id=? AND stagione=? AND rata>? ORDER BY rata",
+            (persona_id, stagione, rata))]
+        if successive:
+            raise ErroreDati(
+                f"Per mantenere l'ordine delle rate, elimina prima la rata {successive[-1]}."
+            )
+        con.execute(
+            "DELETE FROM bonifici WHERE persona_id=? AND stagione=? AND rata=?", (persona_id, stagione, rata)
+        )
+        _tocca(con, persona_id)
 
 
 # --- Letture usate dall'interfaccia ---
-def carica_persone(testo="", filtro="Tutti"):
-    """Ritorna (id, nome, cognome, ultima_modifica, scadenza_certificato, pagamento_in_ritardo)."""
+def carica_persone(testo="", ordine="Alfabetico"):  # Ritorna (id, nome, cognome, ultima_modifica, scadenza_certificato, pagamento_in_ritardo)
+    """Persone il cui nome o cognome contiene 'testo', nell'ordine richiesto (vedi config.ORDINAMENTI).
+    L'ordinamento cambia solo la sequenza: le persone elencate sono sempre le stesse."""
     oggi = date.today()
-    limite = oggi + timedelta(days=GIORNI_PREAVVISO)
     sql = "SELECT id, nome, cognome, ultima_modifica, scadenza_certificato FROM persone WHERE (nome LIKE ? OR cognome LIKE ?)"
     params = [f"%{testo}%", f"%{testo}%"]
-    if filtro == "Certificato valido":
-        sql += " AND scadenza_certificato >= ?"
-        params.append(oggi.isoformat())
-    elif filtro == "In scadenza":
-        sql += " AND scadenza_certificato BETWEEN ? AND ?"
-        params += [oggi.isoformat(), limite.isoformat()]
-    elif filtro == "Scaduto":
-        sql += " AND scadenza_certificato < ?"
-        params.append(oggi.isoformat())
-    sql += " ORDER BY cognome, nome"
 
     con = sqlite3.connect(DB_PATH)
-    risultato = []
+    righe = []
     for riga in con.execute(sql, params).fetchall():
-        ritardo = stato_pagamento(con, riga[0], oggi)["in_ritardo"]
-        if filtro == "Pagamento in ritardo" and not ritardo:
-            continue
-        risultato.append((*riga, ritardo))
+        pag = stato_pagamento(con, riga[0], oggi)
+        # prossima scadenza di un bonifico ancora da fare nella stagione corrente (None se non ce ne sono)
+        da_fare = [scad for _, scad, data, _ in pag["righe"] if data is None]
+        prossima = min(da_fare).isoformat() if da_fare else None
+        righe.append((*riga, pag["in_ritardo"], prossima))
     con.close()
-    return risultato
+
+    # si parte sempre dall'ordine alfabetico: a parità di valore resta quello (l'ordinamento di Python è stabile)
+    righe.sort(key=lambda r: (r[2].casefold(), r[1].casefold()))
+    if ordine == "Scadenza certificato":      # prima chi scade prima (anche già scaduti), senza data in fondo
+        righe.sort(key=lambda r: (r[4] is None, r[4] or ""))
+    elif ordine == "Ultima modifica":         # prima la modifica più recente
+        righe.sort(key=lambda r: r[3] or "", reverse=True)
+    elif ordine == "Scadenza bonifico":       # prima chi ha il bonifico da fare più urgente, in regola in fondo
+        righe.sort(key=lambda r: (r[6] is None, r[6] or ""))
+    return [r[:6] for r in righe]
 
 
-def carica_dettaglio(persona_id):
-    """Ritorna (nome, cognome, ultima_modifica, scadenza_certificato, stato_pagamento)."""
+def carica_dettaglio(persona_id, stagione=None):  # Ritorna (nome, cognome, ultima_modifica, scadenza_certificato, stato_pagamento)
     con = sqlite3.connect(DB_PATH)
     nome, cognome, modifica, scadenza = con.execute(
         "SELECT nome, cognome, ultima_modifica, scadenza_certificato FROM persone WHERE id=?", (persona_id,)
     ).fetchone()
-    pag = stato_pagamento(con, persona_id)
+    pag = stato_pagamento(con, persona_id, stagione=stagione)
     con.close()
     return nome, cognome, modifica, scadenza, pag

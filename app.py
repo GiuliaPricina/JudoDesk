@@ -4,14 +4,17 @@ from PySide6.QtWidgets import QApplication
 
 from database import init_db
 from finestra import MainWindow
+from tema import STILE
 
 
 def main():
     init_db()
-    app = QApplication(sys.argv) # gestione parte grafica
-    w = MainWindow() # crea un istanza dela classe mainwindow
-    w.show() # la visualizza
-    sys.exit(app.exec()) # termina il programma
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")  # aspetto uguale su tutti i sistemi
+    app.setStyleSheet(STILE)
+    w = MainWindow()
+    w.show()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

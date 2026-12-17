@@ -20,7 +20,7 @@ def scadenza_rata(stagione, n):
     return date(anno, mese, giorno)
 
 
-def stato_pagamento(con, persona_id, oggi=None):
+def stato_pagamento(con, persona_id, oggi=None, stagione=None):
     """Calcola la situazione dei pagamenti della stagione corrente.
 
     Ritorna un dizionario con:
@@ -31,7 +31,7 @@ def stato_pagamento(con, persona_id, oggi=None):
       messaggio  -> testo riassuntivo
     """
     oggi = oggi or date.today()
-    s = stagione_di(oggi)
+    s = stagione if stagione is not None else stagione_di(oggi)  # stagione = anno di inizio; di default quella corrente
     p = con.execute("SELECT annuale FROM persone WHERE id=?", (persona_id,)).fetchone()
     if p is None or p[0] is None:
         return {"tipo": None, "stagione": s, "righe": [], "in_ritardo": False,
