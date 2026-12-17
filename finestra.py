@@ -1,4 +1,4 @@
-# Finestra principale: barra di ricerca, lista delle persone e pannello di dettaglio.
+#Finestra principale: barra di ricerca, lista delle persone e pannello di dettaglio
 from datetime import date
 
 from PySide6.QtCore import Qt, QPoint
@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from config import COLORI_STATO, FILTRI, GIORNI_PREAVVISO
 from database import carica_persone, carica_dettaglio
 from pagamenti import etichetta_stagione
-from utils import fmt, fmt_importo
+from utils import fmt
 from widgets import PopupMenu
 
 
@@ -93,8 +93,8 @@ class MainWindow(QMainWindow):
         form.addRow("Pagamenti:", self.l_pagamento)
         form.addRow(self.l_stagione)
 
-        self.tab_bonifici = QTableWidget(0, 5)
-        self.tab_bonifici.setHorizontalHeaderLabels(["Quota", "Scadenza", "Bonifico del", "Importo", "Stato"])
+        self.tab_bonifici = QTableWidget(0, 4)
+        self.tab_bonifici.setHorizontalHeaderLabels(["Quota", "Scadenza", "Bonifico del", "Stato"])
         self.tab_bonifici.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tab_bonifici.verticalHeader().setVisible(False)
         self.tab_bonifici.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -179,12 +179,10 @@ class MainWindow(QMainWindow):
 
         self.l_stagione.setText(f"Stagione {etichetta_stagione(pag['stagione'])}")
         self.tab_bonifici.setRowCount(len(pag["righe"]))
-        for r, (etichetta, scad, bonifico, stato) in enumerate(pag["righe"]):
-            data_b = fmt(bonifico[0]) if bonifico else "-"
-            importo = fmt_importo(bonifico[1]) if bonifico else "-"
-            celle = [etichetta, scad.strftime("%d/%m/%Y"), data_b, importo, stato]
+        for r, (etichetta, scad, data_bonifico, stato) in enumerate(pag["righe"]):
+            celle = [etichetta, scad.strftime("%d/%m/%Y"), fmt(data_bonifico), stato]
             for c, testo in enumerate(celle):
                 cella = QTableWidgetItem(testo)
-                if c == 4:
+                if c == 3:
                     cella.setForeground(QColor(COLORI_STATO[stato]))
                 self.tab_bonifici.setItem(r, c, cella)

@@ -1,6 +1,6 @@
-"""Impostazioni e costanti dell'applicazione. Qui si cambiano importi, scadenze e percorsi."""
-import os
-import sys
+#Impostazioni e costanti dell'applicazione. Qui si cambiano scadenze e percorsi.
+import os # per informazioni relative al sistema operativo
+import sys # per informazioni relative all'esecuzione del programma
 
 # Il database sta accanto al programma (o all'.exe una volta impacchettato)
 BASE_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
@@ -11,8 +11,6 @@ GIORNI_PREAVVISO = 30
 
 # --- Regole di pagamento ---
 # La "stagione" inizia a settembre: dal 1/9/2026 al 31/8/2027 è la stagione 2026/2027.
-IMPORTO_ANNUALE = 300.0
-IMPORTO_RATA = 110.0
 # Scadenze delle 3 rate (mese, giorno): settembre, dicembre, marzo (dell'anno solare successivo)
 SCADENZE_RATE = [(9, 1), (12, 1), (3, 1)]
 

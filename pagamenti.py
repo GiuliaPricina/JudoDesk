@@ -1,9 +1,11 @@
-# Logica dei pagamenti: stagioni, scadenze delle rate e calcolo dei ritardi.
+"""Logica dei pagamenti: stagioni, scadenze delle rate e calcolo dei ritardi."""
 from datetime import date
+
 from config import SCADENZE_RATE
 
 
-def stagione_di(d): # Anno di inizio della stagione a cui appartiene la data d.
+def stagione_di(d):
+    """Anno di inizio della stagione a cui appartiene la data d."""
     return d.year if d.month >= 9 else d.year - 1
 
 
@@ -11,7 +13,8 @@ def etichetta_stagione(s):
     return f"{s}/{s + 1}"
 
 
-def scadenza_rata(stagione, n): # Data di scadenza della rata n (1..3) della stagione. Per l'annuale si usa la rata 1.
+def scadenza_rata(stagione, n):
+    """Data di scadenza della rata n (1..3) della stagione. Per l'annuale si usa la rata 1."""
     mese, giorno = SCADENZE_RATE[n - 1]
     anno = stagione if mese >= 9 else stagione + 1
     return date(anno, mese, giorno)
@@ -23,26 +26,23 @@ def stato_pagamento(con, persona_id, oggi=None):
     Ritorna un dizionario con:
       tipo       -> "Annuale", "A rate" oppure None se non c'è nessun abbonamento
       stagione   -> anno di inizio della stagione corrente
-      righe      -> lista di (etichetta, scadenza, (data, importo) o None, stato)
+      righe      -> lista di (etichetta, scadenza, data del bonifico o None, stato)
       in_ritardo -> True se manca almeno un pagamento già scaduto
       messaggio  -> testo riassuntivo
     """
     oggi = oggi or date.today()
     s = stagione_di(oggi)
-    p = con.execute("SELECT annuale FROM pagamenti WHERE persona_id=?", (persona_id,)).fetchone()
-    if p is None:
+    p = con.execute("SELECT annuale FROM persone WHERE id=?", (persona_id,)).fetchone()
+    if p is None or p[0] is None:
         return {"tipo": None, "stagione": s, "righe": [], "in_ritardo": False,
                 "messaggio": "Nessun abbonamento registrato"}
 
     annuale = bool(p[0])
-    pagati = {
-        rata: (data, importo)
-        for rata, data, importo in con.execute(
-            "SELECT rata, data, importo FROM bonifici WHERE persona_id=? AND stagione=?", (persona_id, s)
-        )
-    }
+    # {numero rata: data del bonifico}  (rata 0 = abbonamento annuale)
+    pagati = dict(con.execute(
+        "SELECT rata, data FROM bonifici WHERE persona_id=? AND stagione=?", (persona_id, s)
+    ).fetchall())
 
-    # differenzia i due casi: annuale o a rate
     if annuale:
         return _stato_annuale(s, pagati, oggi)
     return _stato_a_rate(s, pagati, oggi)

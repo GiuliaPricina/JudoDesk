@@ -1,46 +1,73 @@
-# Tutto ciò che riguarda il database SQLite: creazione tabelle, dati d'esempio e letture.
+# Tutto ciò che riguarda il database SQLite: due sole tabelle, persone e bonifici
 import sqlite3
 from datetime import date, timedelta
 
-from config import DB_PATH, GIORNI_PREAVVISO, IMPORTO_ANNUALE, IMPORTO_RATA
+from config import DB_PATH, GIORNI_PREAVVISO
 from pagamenti import stagione_di, scadenza_rata, stato_pagamento
 
+# annuale: 1 = abbonamento annuale, 0 = a 3 rate, NULL = nessun abbonamento registrato
+SQL_PERSONE = """
+    CREATE TABLE IF NOT EXISTS persone (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome TEXT NOT NULL,
+        cognome TEXT NOT NULL,
+        ultima_modifica TEXT,
+        scadenza_certificato TEXT,
+        annuale INTEGER CHECK (annuale IN (0, 1))
+    )"""
 
-# --- Creazione e dati d'esempio ---
+# Un record per ogni bonifico fatto 
+# stagione = anno di inizio stagione; rata = 0 per l'annuale, 1..3 per le rate
+SQL_BONIFICI = """
+    CREATE TABLE IF NOT EXISTS bonifici (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        persona_id INTEGER NOT NULL REFERENCES persone(id),
+        stagione INTEGER NOT NULL,
+        rata INTEGER NOT NULL CHECK (rata BETWEEN 0 AND 3),
+        data TEXT NOT NULL,
+        UNIQUE (persona_id, stagione, rata)
+    )"""
+
+
+# --- Creazione, migrazione e dati d'esempio ---
 def init_db():
     con = sqlite3.connect(DB_PATH)
-    con.execute("""
-        CREATE TABLE IF NOT EXISTS persone (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            nome TEXT NOT NULL,
-            cognome TEXT NOT NULL,
-            ultima_modifica TEXT,
-            scadenza_certificato TEXT
-        )""")
-    # Un record per persona: annuale = 1 (abbonamento annuale) oppure 0 (a 3 rate)
-    con.execute("""
-        CREATE TABLE IF NOT EXISTS pagamenti (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            persona_id INTEGER NOT NULL UNIQUE REFERENCES persone(id),
-            annuale INTEGER NOT NULL CHECK (annuale IN (0, 1))
-        )""")
-    # Un record per ogni bonifico fatto.
-    # stagione = anno di inizio stagione; rata = 0 per l'annuale, 1..3 per le rate
-    con.execute("""
-        CREATE TABLE IF NOT EXISTS bonifici (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            persona_id INTEGER NOT NULL REFERENCES persone(id),
-            stagione INTEGER NOT NULL,
-            rata INTEGER NOT NULL CHECK (rata BETWEEN 0 AND 3),
-            data TEXT NOT NULL,
-            importo REAL NOT NULL,
-            UNIQUE (persona_id, stagione, rata)
-        )""")
+    con.execute(SQL_PERSONE)
+    _migra_annuale_in_persone(con)
+    con.execute(SQL_BONIFICI)
+    _migra_bonifici_senza_importo(con)
 
     _inserisci_persone_esempio(con)
     _inserisci_pagamenti_esempio(con)
     con.commit()
     con.close()
+
+
+def _colonne(con, tabella):
+    return [r[1] for r in con.execute(f"PRAGMA table_info({tabella})")]
+
+
+def _migra_annuale_in_persone(con):
+    """Vecchio schema: l'informazione 'annuale' stava nella tabella pagamenti. La porta in persone."""
+    if "annuale" not in _colonne(con, "persone"):
+        con.execute("ALTER TABLE persone ADD COLUMN annuale INTEGER CHECK (annuale IN (0, 1))")
+    if _colonne(con, "pagamenti"):
+        con.execute(
+            "UPDATE persone SET annuale = (SELECT annuale FROM pagamenti WHERE persona_id = persone.id)"
+        )
+        con.execute("DROP TABLE pagamenti")
+
+
+def _migra_bonifici_senza_importo(con):
+    """Vecchio schema: i bonifici avevano anche la colonna importo. La toglie."""
+    if "importo" in _colonne(con, "bonifici"):
+        con.execute("ALTER TABLE bonifici RENAME TO bonifici_old")
+        con.execute(SQL_BONIFICI)
+        con.execute(
+            "INSERT INTO bonifici (id, persona_id, stagione, rata, data) "
+            "SELECT id, persona_id, stagione, rata, data FROM bonifici_old"
+        )
+        con.execute("DROP TABLE bonifici_old")
 
 
 def _inserisci_persone_esempio(con):
@@ -89,12 +116,10 @@ def _inserisci_pagamenti_esempio(con):
         (True, set()),       # annuale mai pagato
     ]
 
-    ids = [r[0] for r in con.execute("SELECT id FROM persone ORDER BY id")]
+    ids = [r[0] for r in con.execute("SELECT id FROM persone WHERE annuale IS NULL ORDER BY id")]
     for i, pid in enumerate(ids):
-        if con.execute("SELECT 1 FROM pagamenti WHERE persona_id=?", (pid,)).fetchone():
-            continue
         annuale, pagati = scenari[i % len(scenari)]
-        con.execute("INSERT INTO pagamenti (persona_id, annuale) VALUES (?,?)", (pid, int(annuale)))
+        con.execute("UPDATE persone SET annuale=? WHERE id=?", (int(annuale), pid))
         ritardo_giorni = timedelta(days=(i * 2) % 6)  # il bonifico arriva qualche giorno dopo la scadenza
 
         if annuale:
@@ -102,8 +127,8 @@ def _inserisci_pagamenti_esempio(con):
                 stag = s + off
                 data = min(scadenza_rata(stag, 1) + ritardo_giorni, oggi)
                 con.execute(
-                    "INSERT INTO bonifici (persona_id, stagione, rata, data, importo) VALUES (?,?,?,?,?)",
-                    (pid, stag, 0, data.isoformat(), IMPORTO_ANNUALE),
+                    "INSERT OR IGNORE INTO bonifici (persona_id, stagione, rata, data) VALUES (?,?,?,?)",
+                    (pid, stag, 0, data.isoformat()),
                 )
         else:
             for n in sorted(pagati):
@@ -112,13 +137,27 @@ def _inserisci_pagamenti_esempio(con):
                     continue  # rata non ancora scaduta: niente bonifico d'esempio
                 data = min(scad + ritardo_giorni, oggi)
                 con.execute(
-                    "INSERT INTO bonifici (persona_id, stagione, rata, data, importo) VALUES (?,?,?,?,?)",
-                    (pid, s, n, data.isoformat(), IMPORTO_RATA),
+                    "INSERT OR IGNORE INTO bonifici (persona_id, stagione, rata, data) VALUES (?,?,?,?)",
+                    (pid, s, n, data.isoformat()),
                 )
 
 
+# --- Scritture ---
+def registra_bonifico(persona_id, stagione, rata, data):
+    """Registra la data di un bonifico (rata = 0 per l'annuale, 1..3 per le rate).
+    Se esiste già un bonifico per quella quota, la data viene sostituita."""
+    con = sqlite3.connect(DB_PATH)
+    con.execute(
+        "INSERT OR REPLACE INTO bonifici (persona_id, stagione, rata, data) VALUES (?,?,?,?)",
+        (persona_id, stagione, rata, data.isoformat()),
+    )
+    con.commit()
+    con.close()
+
+
 # --- Letture usate dall'interfaccia ---
-def carica_persone(testo="", filtro="Tutti"): # Ritorna (id, nome, cognome, ultima_modifica, scadenza_certificato, pagamento_in_ritardo).
+def carica_persone(testo="", filtro="Tutti"):
+    """Ritorna (id, nome, cognome, ultima_modifica, scadenza_certificato, pagamento_in_ritardo)."""
     oggi = date.today()
     limite = oggi + timedelta(days=GIORNI_PREAVVISO)
     sql = "SELECT id, nome, cognome, ultima_modifica, scadenza_certificato FROM persone WHERE (nome LIKE ? OR cognome LIKE ?)"
@@ -145,7 +184,8 @@ def carica_persone(testo="", filtro="Tutti"): # Ritorna (id, nome, cognome, ulti
     return risultato
 
 
-def carica_dettaglio(persona_id): # Ritorna (nome, cognome, ultima_modifica, scadenza_certificato, stato_pagamento).
+def carica_dettaglio(persona_id):
+    """Ritorna (nome, cognome, ultima_modifica, scadenza_certificato, stato_pagamento)."""
     con = sqlite3.connect(DB_PATH)
     nome, cognome, modifica, scadenza = con.execute(
         "SELECT nome, cognome, ultima_modifica, scadenza_certificato FROM persone WHERE id=?", (persona_id,)
