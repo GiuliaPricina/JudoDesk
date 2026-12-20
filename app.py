@@ -13,7 +13,7 @@ def main():
     app.setStyle("Fusion")  # aspetto uguale su tutti i sistemi
     app.setStyleSheet(STILE)
     w = MainWindow()
-    w.show()
+    w.showMaximized()  # la finestra si apre a schermo intero
     sys.exit(app.exec())
 
 

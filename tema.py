@@ -31,44 +31,55 @@ PALETTE = {
 }
 
 _QSS = """
-* { font-family: "Segoe UI", "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-size: 13px; color: @TESTO; }
+* { font-family: "Segoe UI", "SF Pro Text", "Helvetica Neue", Arial, sans-serif; font-size: 15px; color: @TESTO; }
 QMainWindow, QDialog { background: @SFONDO; }
 QWidget#corpo { background: @SFONDO; }
 QLabel { background: transparent; }
 
 /* --- fascia in alto --- */
 QFrame#header { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 @HEADER1, stop:1 @HEADER2); border: none; }
-QLabel#titoloApp { color: white; font-size: 21px; font-weight: 700; }
-QToolButton#cerchioPiu { background: @ACCENTO; border: none; border-radius: 17px; }
-QToolButton#cerchioPiu:hover { background: @ACCENTO_SCURO; }
-QToolButton#cerchio { background: white; border: 2px solid @ACCENTO; border-radius: 17px; }
-QToolButton#cerchio:hover { background: @ACCENTO_CHIARO; }
+QLabel#titoloApp { color: white; font-size: 27px; font-weight: 700; }
 
-/* --- ricerca e ordinamento: semplici righe, senza riquadro --- */
-QLineEdit#ricerca, QComboBox#ordinamento { background: transparent; border: none; border-bottom: 2px solid @BORDO; border-radius: 0; padding: 6px 4px; }
-QLineEdit#ricerca:focus, QComboBox#ordinamento:focus { border: none; border-bottom: 2px solid @ACCENTO; }
+/* --- controlli nella barra blu: +, ordinamento, direzione, ricerca, cerchio --- */
+QToolButton#cerchioPiu { background: white; border: none; border-radius: 21px; }
+QToolButton#cerchioPiu:hover { background: @ACCENTO_CHIARO; }
+QToolButton#cerchio { background: transparent; border: 2px solid white; border-radius: 21px; }
+QToolButton#cerchio:hover { background: rgba(255, 255, 255, 22%); }
+QToolButton#direzione { background: transparent; border: none; border-radius: 8px; }
+QToolButton#direzione:hover { background: rgba(255, 255, 255, 22%); }
+QLineEdit#ricerca, QComboBox#ordinamento { background: transparent; color: white; border: none; border-bottom: 2px solid rgba(255, 255, 255, 45%); border-radius: 0; padding: 8px 6px; }
+QLineEdit#ricerca:focus, QComboBox#ordinamento:focus { border: none; border-bottom: 2px solid white; }
+QLineEdit#ricerca { placeholder-text-color: rgba(255, 255, 255, 65%); selection-background-color: rgba(255, 255, 255, 35%); }
 QComboBox#ordinamento { font-weight: 600; }
+QComboBox#ordinamento::down-arrow { image: url("@FRECCIA_CHIARA"); width: 12px; height: 8px; }
+
+/* --- pulsante con taccuino e penna --- */
+QToolButton#modifica { background: white; border: 1px solid @BORDO; border-radius: 10px; }
+QToolButton#modifica:hover { background: @ACCENTO_CHIARO; }
+QToolButton#modifica:disabled { background: #f0f2f7; }
 
 /* --- riquadri e testi --- */
 QFrame#card { background: @CARD; border: 1px solid @BORDO; border-radius: 12px; }
 QFrame#popup { background: @CARD; border: 1px solid @BORDO; border-radius: 10px; }
-QLabel#titoloSezione { color: @TESTO2; font-size: 11px; font-weight: 700; }
-QLabel#nomeGrande { font-size: 23px; font-weight: 700; }
-QLabel#valore { font-size: 16px; font-weight: 600; }
+QLabel#titoloSezione { color: @TESTO2; font-size: 13px; font-weight: 700; }
+QLabel#nomeGrande { font-size: 29px; font-weight: 700; }
+QLabel#valore { font-size: 20px; font-weight: 600; }
 QLabel#secondario { color: @TESTO2; }
-QLabel#titoloDialogo { font-size: 17px; font-weight: 700; }
+QLabel#titoloDialogo { font-size: 24px; font-weight: 700; }
 QLabel#vuoto { color: @TESTO2; font-size: 14px; }
 
 /* --- campi di input --- */
-QLineEdit, QComboBox, QDateEdit { background: white; border: 1px solid @BORDO; border-radius: 8px; padding: 7px 10px; min-height: 18px; }
+QLineEdit, QComboBox, QDateEdit { background: white; border: 1px solid @BORDO; border-radius: 8px; padding: 10px 13px; min-height: 22px; }
 QLineEdit:focus, QComboBox:focus, QDateEdit:focus { border: 1px solid @ACCENTO; }
+QComboBox { combobox-popup: 0; }  /* l'elenco si apre sotto il campo, come un normale menu a tendina */
 QComboBox::drop-down, QDateEdit::drop-down { border: none; width: 24px; }
 QComboBox::down-arrow, QDateEdit::down-arrow { image: url("@FRECCIA"); width: 12px; height: 8px; }
-QComboBox QAbstractItemView { background: white; border: 1px solid @BORDO; selection-background-color: @ACCENTO_CHIARO; selection-color: @TESTO; outline: none; }
+QComboBox QAbstractItemView { background: white; color: @TESTO; border: 1px solid @BORDO; selection-background-color: @ACCENTO_CHIARO; selection-color: @TESTO; outline: none; padding: 4px; }
+QComboBox QAbstractItemView::item { min-height: 36px; padding-left: 8px; }
 QComboBox:disabled, QDateEdit:disabled { background: #f0f2f7; color: #a5adbf; }
 
 /* --- pulsanti --- */
-QPushButton { background: white; border: 1px solid @BORDO; border-radius: 8px; padding: 8px 16px; font-weight: 600; }
+QPushButton { background: white; border: 1px solid @BORDO; border-radius: 9px; padding: 10px 20px; font-weight: 600; }
 QPushButton:hover { background: @ACCENTO_CHIARO; }
 QPushButton:disabled { background: #f0f2f7; color: #a5adbf; }
 QPushButton[ruolo="primario"] { background: @ACCENTO; border: 1px solid @ACCENTO; color: white; }
@@ -83,8 +94,28 @@ QListWidget { background: transparent; border: none; outline: none; }  /* le rig
 
 /* --- tabella --- */
 QTableWidget { background: white; border: 1px solid @BORDO; border-radius: 8px; selection-background-color: @ACCENTO_CHIARO; selection-color: @TESTO; outline: none; }
-QTableWidget::item { padding: 4px 8px; border: none; border-bottom: 1px solid #eef1f7; }
-QHeaderView::section { background: #f6f8fc; border: none; border-bottom: 1px solid @BORDO; padding: 7px 8px; font-weight: 600; color: @TESTO2; }
+QTableWidget::item { padding: 6px 10px; border: none; border-bottom: 1px solid #eef1f7; }
+QHeaderView::section { background: #f6f8fc; border: none; border-bottom: 1px solid @BORDO; padding: 9px 10px; font-weight: 600; color: @TESTO2; }
+
+/* --- finestre di dialogo: testi e campi più grandi --- */
+QDialog QLabel { font-size: 17px; }
+QDialog QLabel#titoloDialogo { font-size: 25px; }
+QDialog QLineEdit, QDialog QComboBox { font-size: 18px; padding: 12px 15px; min-height: 26px; }
+QDialog QPushButton { font-size: 17px; padding: 12px 28px; min-width: 110px; }
+QLineEdit[errore="true"] { border: 2px solid @ERRORE; background: @ERRORE_CHIARO; }
+QToolButton#calendario { background: white; border: 1px solid @BORDO; border-radius: 9px; }
+QToolButton#calendario:hover { background: @ACCENTO_CHIARO; }
+QMessageBox QLabel { font-size: 17px; }
+QMessageBox QPushButton { font-size: 16px; padding: 10px 26px; min-width: 100px; }
+
+/* --- calendario a comparsa --- */
+QMenu#menuCalendario { background: white; border: 1px solid @BORDO; border-radius: 10px; padding: 8px; }
+QCalendarWidget QWidget#qt_calendar_navigationbar { background: #f6f8fc; }
+QCalendarWidget QToolButton { color: @TESTO; font-size: 17px; font-weight: 600; background: transparent; border: none; padding: 7px 12px; border-radius: 7px; }
+QCalendarWidget QToolButton:hover { background: @ACCENTO_CHIARO; }
+QCalendarWidget QSpinBox { font-size: 17px; }
+QCalendarWidget QAbstractItemView:enabled { font-size: 17px; color: @TESTO; background: white; selection-background-color: @ACCENTO; selection-color: white; outline: none; }
+QCalendarWidget QAbstractItemView:disabled { color: #b3bacb; }
 
 /* --- barre di scorrimento e varie --- */
 QScrollArea { border: none; background: transparent; }
@@ -97,7 +128,7 @@ QToolTip { background: @TESTO; color: white; border: none; padding: 5px 8px; }
 """
 
 
-def _crea_freccia(colore="#6b7690"):
+def _crea_freccia(colore, nome_file):
     """Disegna la freccetta dei menu a tendina in un piccolo PNG nella cartella temporanea.
     Ritorna il percorso, oppure None se non è possibile scrivere il file."""
     try:
@@ -124,7 +155,7 @@ def _crea_freccia(colore="#6b7690"):
                + blocco(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
                + blocco(b"IDAT", zlib.compress(bytes(righe), 9))
                + blocco(b"IEND", b""))
-        percorso = os.path.join(tempfile.gettempdir(), "judodesk_freccia.png")
+        percorso = os.path.join(tempfile.gettempdir(), nome_file)
         with open(percorso, "wb") as f:
             f.write(png)
         return percorso.replace("\\", "/")
@@ -134,9 +165,10 @@ def _crea_freccia(colore="#6b7690"):
 
 def _costruisci():
     qss = _QSS
-    freccia = _crea_freccia(PALETTE["TESTO2"])
-    if freccia:
-        qss = qss.replace("@FRECCIA", freccia)
+    freccia = _crea_freccia(PALETTE["TESTO2"], "judodesk_freccia.png")
+    freccia_chiara = _crea_freccia("#dbe5fa", "judodesk_freccia_chiara.png")
+    if freccia and freccia_chiara:
+        qss = qss.replace("@FRECCIA_CHIARA", freccia_chiara).replace("@FRECCIA", freccia)
     else:  # senza il file si tolgono semplicemente le regole che lo usano
         qss = "\n".join(r for r in qss.split("\n") if "@FRECCIA" not in r)
     # si sostituiscono prima i nomi più lunghi (ACCENTO_SCURO prima di ACCENTO)

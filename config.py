@@ -22,5 +22,12 @@ COLORI_STATO = {
     "Scaduto": "#c0392b",
 }
 
-# Modi in cui si può ordinare la lista delle persone
-ORDINAMENTI = ["Alfabetico", "Scadenza certificato", "Ultima modifica", "Scadenza bonifico"]
+# Modi in cui si può ordinare la lista delle persone, con la direzione iniziale di ciascuno.
+# Crescente = A-Z / scadenza più vicina prima / modifica più vecchia prima.
+# Il pulsante freccia nella barra inverte la direzione.
+ORDINAMENTI = {
+    "Alfabetico": True,
+    "Scadenza certificato": True,
+    "Ultima modifica": False,   # all'inizio si vedono le modifiche più recenti
+    "Scadenza bonifico": True,
+}

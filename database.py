@@ -209,6 +209,26 @@ def aggiungi_persona(nome, cognome):
         return cur.lastrowid
 
 
+def modifica_nome_persona(persona_id, nome, cognome):
+    """Cambia nome e cognome. La coppia deve restare unica (senza distinguere maiuscole/minuscole,
+    ma ignorando la persona stessa). Ritorna True se è cambiato qualcosa."""
+    nome, cognome = _pulisci(nome), _pulisci(cognome)
+    if not nome or not cognome:
+        raise ErroreDati("Nome e cognome sono obbligatori.")
+    with _transazione() as con:
+        riga = con.execute("SELECT nome, cognome FROM persone WHERE id=?", (persona_id,)).fetchone()
+        if riga is None:
+            raise ErroreDati("Persona non trovata.")
+        if (riga[0], riga[1]) == (nome, cognome):
+            return False
+        for n, c in con.execute("SELECT nome, cognome FROM persone WHERE id<>?", (persona_id,)):
+            if n.casefold() == nome.casefold() and c.casefold() == cognome.casefold():
+                raise ErroreDati(f"Esiste già una persona chiamata {nome} {cognome}.")
+        con.execute("UPDATE persone SET nome=?, cognome=? WHERE id=?", (nome, cognome, persona_id))
+        _tocca(con, persona_id)
+        return True
+
+
 def elimina_persona(persona_id):
     """Elimina la persona e tutti i suoi bonifici."""
     with _transazione() as con:
@@ -324,9 +344,9 @@ def elimina_bonifico(persona_id, stagione, rata):
 
 
 # --- Letture usate dall'interfaccia ---
-def carica_persone(testo="", ordine="Alfabetico"):  # Ritorna (id, nome, cognome, ultima_modifica, scadenza_certificato, pagamento_in_ritardo)
+def carica_persone(testo="", ordine="Alfabetico", crescente=True):  # Ritorna (id, nome, cognome, ultima_modifica, scadenza_certificato, pagamento_in_ritardo)
     """Persone il cui nome o cognome contiene 'testo', nell'ordine richiesto (vedi config.ORDINAMENTI).
-    L'ordinamento cambia solo la sequenza: le persone elencate sono sempre le stesse."""
+    crescente=False inverte l'ordine. L'ordinamento cambia solo la sequenza: le persone elencate sono sempre le stesse."""
     oggi = date.today()
     sql = "SELECT id, nome, cognome, ultima_modifica, scadenza_certificato FROM persone WHERE (nome LIKE ? OR cognome LIKE ?)"
     params = [f"%{testo}%", f"%{testo}%"]
@@ -341,15 +361,25 @@ def carica_persone(testo="", ordine="Alfabetico"):  # Ritorna (id, nome, cognome
         righe.append((*riga, pag["in_ritardo"], prossima))
     con.close()
 
-    # si parte sempre dall'ordine alfabetico: a parità di valore resta quello (l'ordinamento di Python è stabile)
-    righe.sort(key=lambda r: (r[2].casefold(), r[1].casefold()))
-    if ordine == "Scadenza certificato":      # prima chi scade prima (anche già scaduti), senza data in fondo
-        righe.sort(key=lambda r: (r[4] is None, r[4] or ""))
-    elif ordine == "Ultima modifica":         # prima la modifica più recente
-        righe.sort(key=lambda r: r[3] or "", reverse=True)
-    elif ordine == "Scadenza bonifico":       # prima chi ha il bonifico da fare più urgente, in regola in fondo
-        righe.sort(key=lambda r: (r[6] is None, r[6] or ""))
+    # Si parte dall'ordine alfabetico: a parità di valore resta quello (l'ordinamento di Python è stabile,
+    # anche con reverse=True).
+    alfabetico = lambda r: (r[2].casefold(), r[1].casefold())
+    righe.sort(key=alfabetico)
+    chiavi = {
+        "Scadenza certificato": lambda r: (r[4] is None, r[4] or ""),   # senza data in fondo (se crescente)
+        "Ultima modifica": lambda r: r[3] or "",
+        "Scadenza bonifico": lambda r: (r[6] is None, r[6] or ""),      # in regola in fondo (se crescente)
+    }
+    righe.sort(key=chiavi.get(ordine, alfabetico), reverse=not crescente)
     return [r[:6] for r in righe]
+
+
+def tutti_i_nomi():
+    """'Cognome Nome' di tutte le persone: serve all'interfaccia per calcolare la larghezza della lista."""
+    con = sqlite3.connect(DB_PATH)
+    nomi = [f"{c} {n}" for c, n in con.execute("SELECT cognome, nome FROM persone")]
+    con.close()
+    return nomi
 
 
 def carica_dettaglio(persona_id, stagione=None):  # Ritorna (nome, cognome, ultima_modifica, scadenza_certificato, stato_pagamento)

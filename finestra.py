@@ -2,25 +2,30 @@
 from datetime import date
 
 from PySide6.QtCore import Qt, QPoint
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QComboBox, QToolButton,
-    QListWidget, QListWidgetItem, QLabel, QSplitter, QFrame, QPushButton, QScrollArea,
+    QListWidget, QListWidgetItem, QListView, QLabel, QSplitter, QFrame, QPushButton, QScrollArea,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QMessageBox,
 )
 
 from config import COLORI_STATO, ORDINAMENTI, GIORNI_PREAVVISO
-from database import carica_persone, carica_dettaglio, elimina_persona, elimina_bonifico, ErroreDati
+from database import carica_persone, carica_dettaglio, tutti_i_nomi, elimina_persona, elimina_bonifico, ErroreDati
 from dialoghi import (
     DialogNuovaPersona, DialogScadenzaCertificato, DialogAbbonamento,
-    DialogBonifico, DialogModificaBonifico,
+    DialogBonifico, DialogModificaBonifico, DialogModificaNome,
 )
 from pagamenti import etichetta_stagione, stagione_di
 from tema import PALETTE
 from utils import fmt, giorni_a_scadenza
 from widgets import (
-    PopupMenu, DelegatoPersona, RUOLO_CERT, RUOLO_DA_PAGARE, ICONA_DIMENSIONE, icona_lente, icona_piu,
+    PopupMenu, DelegatoPersona, RUOLO_CERT, RUOLO_DA_PAGARE, ICONA_DIMENSIONE,
+    icona_lente, icona_piu, icona_x, icona_freccia, icona_modifica,
 )
+
+
+ALTEZZA_INTESTAZIONE = 40   # tabella dei bonifici
+ALTEZZA_RIGA = 44
 
 
 class MainWindow(QMainWindow):
@@ -30,11 +35,15 @@ class MainWindow(QMainWindow):
         self.resize(1120, 740)
 
         # Stato della persona mostrata nel dettaglio
+        self.nome_persona = ""
+        self.cognome_persona = ""
         self.persona_id = None
         self.nome_completo = ""
         self.scadenza_iso = None
         self.pag = None       # risultato di stato_pagamento
         self.quote = []       # [(rata, data_bonifico o None)] delle righe della tabella
+        self.crescente = True  # direzione dell'ordinamento (la imposta la barra in alto)
+        self._ordine_corrente = None
 
         centrale = QWidget()
         self.setCentralWidget(centrale)
@@ -49,24 +58,27 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(20, 16, 20, 20)
         lay.setSpacing(14)
 
-        split = QSplitter()
-        split.setChildrenCollapsible(False)
-        split.setHandleWidth(12)
-        split.addWidget(self._crea_colonna_sinistra())
-        split.addWidget(self._crea_dettaglio())
-        split.setSizes([450, 650])
-        lay.addWidget(split, 1)
+        self.split = QSplitter()
+        self.split.setChildrenCollapsible(False)
+        self.split.setHandleWidth(12)
+        self.split.addWidget(self._crea_lista())
+        self.split.addWidget(self._crea_dettaglio())
+        self.split.setStretchFactor(0, 0)  # allargando la finestra cresce solo il dettaglio
+        self.split.setStretchFactor(1, 1)
+        lay.addWidget(self.split, 1)
         root.addWidget(corpo, 1)
 
         # --- Collegamenti ---
         self.popup = PopupMenu(self)
         self.cerchio.clicked.connect(self.mostra_popup)
         self.ricerca.textChanged.connect(lambda _: self.aggiorna_lista())
-        self.ordinamento.currentTextChanged.connect(lambda _: self.aggiorna_lista())
+        self.ordinamento.activated.connect(self._scelto_ordinamento)
+        self.btn_direzione.clicked.connect(self._inverti_direzione)
         self.lista.currentItemChanged.connect(self.mostra_dettaglio)
 
         self.btn_nuova.clicked.connect(self.nuova_persona)
         self.btn_elimina_persona.clicked.connect(self.elimina_persona_selezionata)
+        self.btn_nome.clicked.connect(self.modifica_nome)
         self.btn_scadenza.clicked.connect(self.aggiorna_scadenza)
         self.btn_abbonamento.clicked.connect(self.cambia_abbonamento)
         self.combo_stagione.currentIndexChanged.connect(lambda _: self._ricarica_dettaglio())
@@ -76,6 +88,8 @@ class MainWindow(QMainWindow):
         self.tab_bonifici.itemSelectionChanged.connect(self._aggiorna_pulsanti)
 
         self.aggiorna_lista()
+        # la lista parte larga quanto serve per il nome più lungo; si può comunque allargare trascinando il bordo
+        self.split.setSizes([self.colonna_lista.minimumWidth(), 10000])
 
     # ------------------------------------------------------------------
     # Costruzione dell'interfaccia
@@ -85,6 +99,17 @@ class MainWindow(QMainWindow):
         b.setCursor(Qt.PointingHandCursor)
         if ruolo:
             b.setProperty("ruolo", ruolo)
+        return b
+
+    def _bottone_modifica(self, tooltip):
+        """Pulsante quadrato con il disegno di un taccuino con una penna."""
+        b = QToolButton()
+        b.setObjectName("modifica")
+        b.setFixedSize(42, 42)
+        b.setIcon(icona_modifica(PALETTE["ACCENTO"]))
+        b.setIconSize(ICONA_DIMENSIONE)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setToolTip(tooltip)
         return b
 
     def _card(self):
@@ -102,79 +127,91 @@ class MainWindow(QMainWindow):
         return l
 
     def _crea_header(self):
-        """Fascia blu in alto con il nome dell'applicazione."""
+        """Fascia blu in alto: a sinistra gli strumenti (nuova persona, ordinamento, ricerca, cerchio),
+        a destra il nome dell'applicazione."""
         header = QFrame()
         header.setObjectName("header")
-        header.setFixedHeight(54)
+        header.setFixedHeight(76)
         lay = QHBoxLayout(header)
-        lay.setContentsMargins(24, 0, 22, 0)
-        t = QLabel("JudoDesk")
-        t.setObjectName("titoloApp")
-        lay.addWidget(t)
-        lay.addStretch(1)
-        return header
+        lay.setContentsMargins(20, 0, 26, 0)
+        lay.setSpacing(16)
 
-    def _crea_barra(self):
-        """Sopra la lista, da sinistra: nuova persona (+), ordinamento, ricerca, cerchio con i pulsanti."""
-        barra = QHBoxLayout()
-        barra.setSpacing(14)
-
+        # + nuova persona
         self.btn_nuova = QToolButton()
         self.btn_nuova.setObjectName("cerchioPiu")
-        self.btn_nuova.setFixedSize(34, 34)
-        self.btn_nuova.setIcon(icona_piu("#ffffff"))
+        self.btn_nuova.setFixedSize(42, 42)
+        self.btn_nuova.setIcon(icona_piu(PALETTE["ACCENTO_SCURO"]))
         self.btn_nuova.setIconSize(ICONA_DIMENSIONE)
         self.btn_nuova.setCursor(Qt.PointingHandCursor)
         self.btn_nuova.setToolTip("Nuova persona")
 
+        # ordinamento + freccia crescente/decrescente
         self.ordinamento = QComboBox()
         self.ordinamento.setObjectName("ordinamento")
-        self.ordinamento.addItems(ORDINAMENTI)
+        self.ordinamento.addItems(list(ORDINAMENTI))
         self.ordinamento.setToolTip("Ordina le persone per")
         self.ordinamento.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self._ordine_corrente = self.ordinamento.currentText()
+        self.crescente = ORDINAMENTI[self._ordine_corrente]
 
+        self.btn_direzione = QToolButton()
+        self.btn_direzione.setObjectName("direzione")
+        self.btn_direzione.setFixedSize(40, 40)
+        self.btn_direzione.setIconSize(ICONA_DIMENSIONE)
+        self.btn_direzione.setCursor(Qt.PointingHandCursor)
+        self._aggiorna_icona_direzione()
+
+        gruppo_ordine = QHBoxLayout()
+        gruppo_ordine.setSpacing(2)
+        gruppo_ordine.addWidget(self.ordinamento)
+        gruppo_ordine.addWidget(self.btn_direzione)
+
+        # ricerca: lente a sinistra, x per svuotare a destra (compare solo se c'è del testo)
         self.ricerca = QLineEdit()
         self.ricerca.setObjectName("ricerca")
         self.ricerca.setPlaceholderText("Cerca")
-        self.ricerca.setClearButtonEnabled(True)
-        self.ricerca.addAction(icona_lente("#6b7690"), QLineEdit.LeadingPosition)
-        self.ricerca.setMinimumWidth(110)
-        self.ricerca.setMaximumWidth(180)
+        self.ricerca.addAction(icona_lente("#dbe5fa"), QLineEdit.LeadingPosition)
+        azione_x = self.ricerca.addAction(icona_x("#dbe5fa"), QLineEdit.TrailingPosition)
+        azione_x.setVisible(False)
+        azione_x.triggered.connect(self.ricerca.clear)
+        self.ricerca.textChanged.connect(lambda testo: azione_x.setVisible(bool(testo)))
+        self.ricerca.setMinimumWidth(140)
+        self.ricerca.setMaximumWidth(230)
 
+        # cerchio con i pulsanti
         self.cerchio = QToolButton()
         self.cerchio.setObjectName("cerchio")
-        self.cerchio.setFixedSize(34, 34)
+        self.cerchio.setFixedSize(42, 42)
         self.cerchio.setCursor(Qt.PointingHandCursor)
 
-        barra.addWidget(self.btn_nuova)
-        barra.addWidget(self.ordinamento)
-        barra.addWidget(self.ricerca, 1)
-        barra.addWidget(self.cerchio)
-        barra.addStretch(0)
-        return barra
+        lay.addWidget(self.btn_nuova)
+        lay.addLayout(gruppo_ordine)
+        lay.addWidget(self.ricerca, 1)
+        lay.addWidget(self.cerchio)
+        lay.addStretch(1)
 
-    def _crea_colonna_sinistra(self):
-        """Barra degli strumenti + lista delle persone."""
-        colonna = QWidget()
-        colonna.setMinimumWidth(440)
-        lay = QVBoxLayout(colonna)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(12)
-        lay.addLayout(self._crea_barra())
+        titolo = QLabel("JudoDesk")
+        titolo.setObjectName("titoloApp")
+        lay.addWidget(titolo)
+        return header
 
+    def _crea_lista(self):
+        """Riquadro con la lista delle persone e il conteggio."""
         card, l = self._card()
         l.setContentsMargins(8, 10, 8, 10)
         self.lista = QListWidget()
         self.lista.setItemDelegate(DelegatoPersona(self.lista))
         self.lista.setMouseTracking(True)
+        self.lista.setResizeMode(QListView.Adjust)  # le righe si adattano alla larghezza della lista, anche quando cambia
+        self.lista.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.lista.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         l.addWidget(self.lista, 1)
         self.l_conteggio = QLabel("")
         self.l_conteggio.setObjectName("secondario")
         self.l_conteggio.setAlignment(Qt.AlignCenter)
         l.addWidget(self.l_conteggio)
-        lay.addWidget(card, 1)
-        return colonna
+        self.colonna_lista = card
+        return card
 
     def _crea_dettaglio(self):
         scroll = QScrollArea()
@@ -197,38 +234,49 @@ class MainWindow(QMainWindow):
         self.l_modifica.setObjectName("secondario")
         col.addWidget(self.l_nome)
         col.addWidget(self.l_modifica)
+        self.btn_nome = self._bottone_modifica("Modifica nome e cognome")
         self.btn_elimina_persona = self._bottone("Elimina persona", "pericolo")
         riga.addLayout(col, 1)
+        riga.addWidget(self.btn_nome, 0, Qt.AlignTop)
         riga.addWidget(self.btn_elimina_persona, 0, Qt.AlignTop)
         lay.addLayout(riga)
         v.addWidget(card)
 
-        # --- Certificato medico ---
+        # --- Certificato medico e abbonamento, sulla stessa riga ---
+        riga_card = QHBoxLayout()
+        riga_card.setSpacing(12)
+
         card, lay = self._card()
-        lay.addWidget(self._titolo_sezione("Certificato medico"))
-        riga = QHBoxLayout()
-        riga.setSpacing(14)
+        intest = QHBoxLayout()
+        intest.addWidget(self._titolo_sezione("Certificato medico"), 1)
+        self.btn_scadenza = self._bottone_modifica("Aggiorna la scadenza del certificato")
+        intest.addWidget(self.btn_scadenza)
+        lay.addLayout(intest)
         self.l_scadenza = QLabel("-")
         self.l_scadenza.setObjectName("valore")
         self.l_stato = QLabel("")
-        self.btn_scadenza = self._bottone("Aggiorna scadenza")
-        riga.addWidget(self.l_scadenza)
-        riga.addWidget(self.l_stato, 1)
-        riga.addWidget(self.btn_scadenza)
-        lay.addLayout(riga)
-        v.addWidget(card)
+        lay.addWidget(self.l_scadenza)
+        lay.addWidget(self.l_stato)
+        lay.addStretch(1)
+        riga_card.addWidget(card, 1)
 
-        # --- Abbonamento ---
         card, lay = self._card()
-        lay.addWidget(self._titolo_sezione("Abbonamento"))
-        riga = QHBoxLayout()
+        intest = QHBoxLayout()
+        intest.addWidget(self._titolo_sezione("Abbonamento"), 1)
+        self.btn_abbonamento = self._bottone_modifica("Cambia il tipo di abbonamento")
+        intest.addWidget(self.btn_abbonamento)
+        lay.addLayout(intest)
         self.l_tipo = QLabel("-")
         self.l_tipo.setObjectName("valore")
-        self.btn_abbonamento = self._bottone("Cambia tipo")
-        riga.addWidget(self.l_tipo, 1)
-        riga.addWidget(self.btn_abbonamento)
-        lay.addLayout(riga)
-        v.addWidget(card)
+        self.l_tipo_info = QLabel("")
+        self.l_tipo_info.setObjectName("secondario")
+        self.l_tipo_info.setWordWrap(True)
+        lay.addWidget(self.l_tipo)
+        lay.addWidget(self.l_tipo_info)
+        lay.addStretch(1)
+        riga_card.addWidget(card, 1)
+
+        v.addLayout(riga_card)
 
         # --- Pagamenti ---
         card, lay = self._card()
@@ -252,9 +300,9 @@ class MainWindow(QMainWindow):
         self.tab_bonifici = QTableWidget(0, 4)
         self.tab_bonifici.setHorizontalHeaderLabels(["Quota", "Scadenza", "Bonifico del", "Stato"])
         self.tab_bonifici.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.tab_bonifici.horizontalHeader().setFixedHeight(32)
+        self.tab_bonifici.horizontalHeader().setFixedHeight(ALTEZZA_INTESTAZIONE)
         self.tab_bonifici.verticalHeader().setVisible(False)
-        self.tab_bonifici.verticalHeader().setDefaultSectionSize(34)
+        self.tab_bonifici.verticalHeader().setDefaultSectionSize(ALTEZZA_RIGA)
         self.tab_bonifici.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.tab_bonifici.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.tab_bonifici.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -287,15 +335,50 @@ class MainWindow(QMainWindow):
         self.popup.move(pos)
         self.popup.show()
 
-    def aggiorna_lista(self, seleziona_id=None):
-        """Ricarica la lista (con ricerca e ordinamento scelti). Dopo il ricaricamento resta selezionata
-        la persona 'seleziona_id' (o quella che era già selezionata), se è ancora presente."""
+    def _aggiorna_icona_direzione(self):
+        self.btn_direzione.setIcon(icona_freccia(self.crescente, "#ffffff"))
+        self.btn_direzione.setToolTip(
+            "Ordine crescente (clic per invertire)" if self.crescente else "Ordine decrescente (clic per invertire)")
+
+    def _scelto_ordinamento(self, indice):
+        """L'utente ha scelto una voce del menu: se è un ordinamento diverso riparte dalla sua direzione
+        iniziale; in ogni caso si torna in cima alla lista."""
+        nome = self.ordinamento.itemText(indice)
+        if nome != self._ordine_corrente:
+            self._ordine_corrente = nome
+            self.crescente = ORDINAMENTI[nome]
+            self._aggiorna_icona_direzione()
+        self.aggiorna_lista(in_cima=True)
+
+    def _inverti_direzione(self):
+        self.crescente = not self.crescente
+        self._aggiorna_icona_direzione()
+        self.aggiorna_lista(in_cima=True)
+
+    def _adatta_larghezza_lista(self):
+        """La lista non può essere più stretta di quanto serve per leggere il nome più lungo del database
+        (calcolato su tutte le persone, anche quelle nascoste dalla ricerca). Si può comunque allargare."""
+        nomi = tutti_i_nomi()
+        self.lista.ensurePolished()
+        font = QFont(self.lista.font())
+        font.setBold(True)  # la riga selezionata è in grassetto: è la più larga
+        metrica = QFontMetrics(font)
+        testo = max((metrica.horizontalAdvance(n) for n in nomi), default=0)
+        # + pallino e margini della riga + margini del riquadro (8+8, bordo 2) + barra di scorrimento
+        larghezza = testo + DelegatoPersona.LARGHEZZA_EXTRA + 18 + 18 + 6
+        self.colonna_lista.setMinimumWidth(max(larghezza, 200))
+
+    def aggiorna_lista(self, seleziona_id=None, in_cima=False):
+        """Ricarica la lista (con ricerca, ordinamento e direzione scelti). Dopo il ricaricamento resta
+        selezionata la persona 'seleziona_id' (o quella che era già selezionata), se è ancora presente.
+        Con in_cima=True la lista torna a mostrare l'inizio."""
+        self._adatta_larghezza_lista()
         target = seleziona_id if seleziona_id is not None else self.persona_id
         self.lista.blockSignals(True)
         self.lista.clear()
         riga_target = 0
         for i, (id_, nome, cognome, _, scadenza, da_pagare) in enumerate(
-                carica_persone(self.ricerca.text(), self.ordinamento.currentText())):
+                carica_persone(self.ricerca.text(), self.ordinamento.currentText(), self.crescente)):
             item = QListWidgetItem(f"{cognome} {nome}")
             item.setData(Qt.UserRole, (id_, nome, cognome))
 
@@ -329,6 +412,8 @@ class MainWindow(QMainWindow):
         if n:
             self.lista.setCurrentRow(riga_target)  # emette currentItemChanged -> mostra_dettaglio
             self.lista.scrollToItem(self.lista.currentItem())
+            if in_cima:
+                self.lista.scrollToTop()
         else:
             self.mostra_dettaglio(None)
 
@@ -353,6 +438,7 @@ class MainWindow(QMainWindow):
             self.l_scadenza.setText("-")
             self.l_stato.setText("")
             self.l_tipo.setText("-")
+            self.l_tipo_info.setText("")
             self.l_pagamento.setText("")
             self.tab_bonifici.setRowCount(0)
             self._aggiorna_pulsanti()
@@ -360,6 +446,7 @@ class MainWindow(QMainWindow):
 
         nome, cognome, modifica, scadenza, pag = carica_dettaglio(self.persona_id, self._stagione_scelta())
         self.nome_completo = f"{nome} {cognome}"
+        self.nome_persona, self.cognome_persona = nome, cognome
         self.scadenza_iso = scadenza
         self.pag = pag
         self.l_nome.setText(self.nome_completo)
@@ -367,8 +454,18 @@ class MainWindow(QMainWindow):
         self.l_scadenza.setText(fmt(scadenza) if scadenza else "Non impostata")
         self._mostra_stato_certificato(scadenza)
         self.l_tipo.setText(pag["tipo"] or "Nessun abbonamento")
+        self.l_tipo_info.setText(self._info_abbonamento(pag))
         self._mostra_pagamenti(pag)
         self._aggiorna_pulsanti()
+
+    def _info_abbonamento(self, pag):
+        """Riga di spiegazione sotto il tipo di abbonamento."""
+        if pag["tipo"] is None:
+            return "Imposta il tipo per poter registrare i bonifici"
+        scadenze = [scad.strftime("%d/%m") for _, scad, _, _ in pag["righe"]]
+        if pag["tipo"] == "Annuale":
+            return f"Un solo bonifico, entro il {scadenze[0]}"
+        return "3 rate: " + " · ".join(scadenze)
 
     def _mostra_stato_certificato(self, scadenza):
         giorni = giorni_a_scadenza(scadenza)
@@ -409,7 +506,7 @@ class MainWindow(QMainWindow):
                     f.setBold(True)
                     cella.setFont(f)
                 self.tab_bonifici.setItem(r, c, cella)
-        self.tab_bonifici.setFixedHeight(32 + 34 * len(righe) + 4)
+        self.tab_bonifici.setFixedHeight(ALTEZZA_INTESTAZIONE + ALTEZZA_RIGA * len(righe) + 4)
 
     def _quota_selezionata(self):
         """(rata, data_bonifico o None) della riga selezionata nella tabella, oppure None."""
@@ -423,9 +520,10 @@ class MainWindow(QMainWindow):
         ha_abbonamento = ha_persona and self.pag is not None and self.pag["tipo"] is not None
         sel = self._quota_selezionata() if ha_persona else None
         self.btn_elimina_persona.setEnabled(ha_persona)
+        self.btn_nome.setEnabled(ha_persona)
         self.btn_scadenza.setEnabled(ha_persona)
         self.btn_abbonamento.setEnabled(ha_persona)
-        self.btn_abbonamento.setText("Cambia tipo" if ha_abbonamento else "Imposta abbonamento")
+        self.btn_abbonamento.setToolTip("Cambia il tipo di abbonamento" if ha_abbonamento else "Imposta l'abbonamento")
         self.combo_stagione.setEnabled(ha_persona)
         self.btn_aggiungi.setEnabled(ha_abbonamento)
         self.btn_modifica.setEnabled(bool(sel and sel[1]))
@@ -472,6 +570,12 @@ class MainWindow(QMainWindow):
             return
         self.persona_id = None
         self.aggiorna_lista()
+
+    def modifica_nome(self):
+        if self.persona_id is None:
+            return
+        if DialogModificaNome(self, self.persona_id, self.nome_persona, self.cognome_persona).exec():
+            self._dopo_modifica()
 
     def aggiorna_scadenza(self):
         if self.persona_id is None:

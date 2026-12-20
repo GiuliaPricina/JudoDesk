@@ -11,6 +11,7 @@ mettere ultima modifica automatica
 quando manca un'informazione allora da pallino pieno
 
 inserisci persona unica
+cambia nome e cognome
 
 cambia data certidicato
 cambia tipo pagamento
@@ -21,3 +22,4 @@ cancella pagamento
 cancella persona (e tutte le sue info annesse)
 una volta terminata una stagione scarichi il pdf e lo mandi per email e cancelli tutti i dati annessi nel db
 
+cambio stagione -> come si resetta?

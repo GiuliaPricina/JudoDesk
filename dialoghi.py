@@ -4,39 +4,16 @@ Ogni dialogo esegue la sua operazione sul database quando si preme "Salva".
 Se l'operazione non è consentita (ErroreDati) mostra l'avviso e resta aperto,
 così l'utente può correggere senza ricominciare.
 """
-from datetime import date
-
-from PySide6.QtCore import QDate, QLocale
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QFormLayout, QLabel, QLineEdit, QComboBox, QDateEdit,
-    QDialogButtonBox, QMessageBox,
+    QDialog, QVBoxLayout, QFormLayout, QLabel, QLineEdit, QComboBox, QDialogButtonBox, QMessageBox,
 )
 
 from database import (
-    ErroreDati, aggiungi_persona, aggiorna_scadenza_certificato, imposta_abbonamento,
-    aggiungi_bonifico, modifica_data_bonifico,
+    ErroreDati, aggiungi_persona, modifica_nome_persona, aggiorna_scadenza_certificato,
+    imposta_abbonamento, aggiungi_bonifico, modifica_data_bonifico,
 )
 from pagamenti import etichetta_stagione
-
-
-def _qdate(d):
-    """date o stringa ISO -> QDate (oggi se manca o non è valida)."""
-    if isinstance(d, str):
-        try:
-            d = date.fromisoformat(d)
-        except ValueError:
-            d = None
-    if d is None:
-        return QDate.currentDate()
-    return QDate(d.year, d.month, d.day)
-
-
-def _campo_data(d=None):
-    campo = QDateEdit(_qdate(d))
-    campo.setCalendarPopup(True)
-    campo.setDisplayFormat("dd/MM/yyyy")
-    campo.setLocale(QLocale(QLocale.Italian))
-    return campo
+from widgets import CampoData
 
 
 def _nome_quota(rata):
@@ -50,11 +27,11 @@ class _Dialogo(QDialog):
         super().__init__(parent)
         self.setWindowTitle(titolo)
         self.setModal(True)
-        self.setMinimumWidth(400)
+        self.setMinimumWidth(560)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 18)
-        lay.setSpacing(14)
+        lay.setContentsMargins(30, 28, 30, 24)
+        lay.setSpacing(18)
 
         t = QLabel(titolo)
         t.setObjectName("titoloDialogo")
@@ -66,7 +43,8 @@ class _Dialogo(QDialog):
             lay.addWidget(d)
 
         self.form = QFormLayout()
-        self.form.setSpacing(10)
+        self.form.setSpacing(14)
+        self.form.setVerticalSpacing(16)
         lay.addLayout(self.form)
 
         box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -76,6 +54,7 @@ class _Dialogo(QDialog):
         box.button(QDialogButtonBox.Cancel).setText("Annulla")
         box.accepted.connect(self.accept)
         box.rejected.connect(self.reject)
+        lay.addSpacing(6)
         lay.addWidget(box)
 
     def esegui(self):
@@ -99,20 +78,40 @@ class DialogNuovaPersona(_Dialogo):
         self.form.addRow("Nome", self.nome)
         self.form.addRow("Cognome", self.cognome)
         self.nuovo_id = None
+        self.nome.setFocus()
 
     def esegui(self):
         self.nuovo_id = aggiungi_persona(self.nome.text(), self.cognome.text())
 
 
-class DialogScadenzaCertificato(_Dialogo):
-    def __init__(self, parent, persona_id, nome, scadenza_attuale):
-        super().__init__(parent, "Scadenza certificato", f"Nuova scadenza del certificato medico di {nome}.")
+class DialogModificaNome(_Dialogo):
+    def __init__(self, parent, persona_id, nome, cognome):
+        super().__init__(parent, "Modifica nome e cognome",
+                         "La coppia nome-cognome deve restare unica tra tutte le persone.")
         self.persona_id = persona_id
-        self.data = _campo_data(scadenza_attuale)
-        self.form.addRow("Scade il", self.data)
+        self.nome = QLineEdit(nome)
+        self.cognome = QLineEdit(cognome)
+        self.form.addRow("Nome", self.nome)
+        self.form.addRow("Cognome", self.cognome)
+        self.nome.setFocus()
+        self.nome.selectAll()
 
     def esegui(self):
-        aggiorna_scadenza_certificato(self.persona_id, self.data.date().toPython())
+        modifica_nome_persona(self.persona_id, self.nome.text(), self.cognome.text())
+
+
+class DialogScadenzaCertificato(_Dialogo):
+    def __init__(self, parent, persona_id, nome, scadenza_attuale):
+        super().__init__(parent, "Scadenza certificato",
+                         f"Scrivi la nuova scadenza del certificato medico di {nome}, "
+                         "oppure sceglila dal calendario.")
+        self.persona_id = persona_id
+        self.data = CampoData(scadenza_attuale)
+        self.form.addRow("Scade il", self.data)
+        self.data.metti_a_fuoco()
+
+    def esegui(self):
+        aggiorna_scadenza_certificato(self.persona_id, self.data.valore())
 
 
 class DialogAbbonamento(_Dialogo):
@@ -153,13 +152,13 @@ class DialogBonifico(_Dialogo):
         indice = self.rata.findData(rata_proposta)
         if indice >= 0:
             self.rata.setCurrentIndex(indice)
-        self.data = _campo_data()
+        self.data = CampoData(None)  # oggi
         self.form.addRow("Quota", self.rata)
         self.form.addRow("Data del bonifico", self.data)
+        self.data.metti_a_fuoco()
 
     def esegui(self):
-        aggiungi_bonifico(self.persona_id, self.stagione, self.rata.currentData(),
-                          self.data.date().toPython())
+        aggiungi_bonifico(self.persona_id, self.stagione, self.rata.currentData(), self.data.valore())
 
 
 class DialogModificaBonifico(_Dialogo):
@@ -171,8 +170,9 @@ class DialogModificaBonifico(_Dialogo):
         self.persona_id = persona_id
         self.stagione = stagione
         self.rata = rata
-        self.data = _campo_data(data_attuale)
+        self.data = CampoData(data_attuale)
         self.form.addRow("Data del bonifico", self.data)
+        self.data.metti_a_fuoco()
 
     def esegui(self):
-        modifica_data_bonifico(self.persona_id, self.stagione, self.rata, self.data.date().toPython())
+        modifica_data_bonifico(self.persona_id, self.stagione, self.rata, self.data.valore())
