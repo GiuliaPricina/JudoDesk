@@ -10,12 +10,15 @@ from PySide6.QtWidgets import (
 )
 
 from config import COLORI_STATO, ORDINAMENTI, GIORNI_PREAVVISO
-from database import carica_persone, carica_dettaglio, tutti_i_nomi, elimina_persona, elimina_bonifico, ErroreDati
+from database import (
+    carica_persone, carica_dettaglio, tutti_i_nomi, stagioni_disponibili, quote_possibili,
+    elimina_persona, elimina_bonifico, ErroreDati,
+)
 from dialoghi import (
     DialogNuovaPersona, DialogScadenzaCertificato, DialogAbbonamento,
     DialogBonifico, DialogModificaBonifico, DialogModificaNome,
 )
-from pagamenti import etichetta_stagione, stagione_di
+from pagamenti import etichetta_stagione, stagione_di, scadenza_rata
 from tema import PALETTE
 from utils import fmt, giorni_a_scadenza
 from widgets import (
@@ -26,6 +29,7 @@ from widgets import (
 
 ALTEZZA_INTESTAZIONE = 40   # tabella dei bonifici
 ALTEZZA_RIGA = 44
+RIGHE_VISIBILI = 8          # oltre questo numero di righe la tabella scorre
 
 
 class MainWindow(QMainWindow):
@@ -41,7 +45,7 @@ class MainWindow(QMainWindow):
         self.nome_completo = ""
         self.scadenza_iso = None
         self.pag = None       # risultato di stato_pagamento
-        self.quote = []       # [(rata, data_bonifico o None)] delle righe della tabella
+        self.quote = []       # righe (Riga) della tabella dei pagamenti mostrata
         self.crescente = True  # direzione dell'ordinamento (la imposta la barra in alto)
         self._ordine_corrente = None
 
@@ -284,10 +288,7 @@ class MainWindow(QMainWindow):
         riga.addWidget(self._titolo_sezione("Pagamenti"), 1)
         lbl = QLabel("Stagione")
         lbl.setObjectName("secondario")
-        self.combo_stagione = QComboBox()
-        corrente = stagione_di(date.today())
-        for off, extra in ((0, " (corrente)"), (-1, ""), (-2, "")):
-            self.combo_stagione.addItem(etichetta_stagione(corrente + off) + extra, corrente + off)
+        self.combo_stagione = QComboBox()  # lo riempie _popola_stagioni quando si sceglie una persona
         riga.addWidget(lbl)
         riga.addWidget(self.combo_stagione)
         lay.addLayout(riga)
@@ -297,8 +298,8 @@ class MainWindow(QMainWindow):
         self.l_pagamento.setWordWrap(True)
         lay.addWidget(self.l_pagamento)
 
-        self.tab_bonifici = QTableWidget(0, 4)
-        self.tab_bonifici.setHorizontalHeaderLabels(["Quota", "Scadenza", "Bonifico del", "Stato"])
+        self.tab_bonifici = QTableWidget(0, 5)
+        self.tab_bonifici.setHorizontalHeaderLabels(["Quota", "Scadenza", "Bonifico del", "Etichetta", "Stato"])
         self.tab_bonifici.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tab_bonifici.horizontalHeader().setFixedHeight(ALTEZZA_INTESTAZIONE)
         self.tab_bonifici.verticalHeader().setVisible(False)
@@ -313,7 +314,7 @@ class MainWindow(QMainWindow):
         pulsanti = QHBoxLayout()
         pulsanti.setSpacing(8)
         self.btn_aggiungi = self._bottone("+  Aggiungi bonifico", "primario")
-        self.btn_modifica = self._bottone("Modifica data")
+        self.btn_modifica = self._bottone("Modifica bonifico")
         self.btn_elimina = self._bottone("Elimina bonifico", "pericolo")
         pulsanti.addWidget(self.btn_aggiungi)
         pulsanti.addWidget(self.btn_modifica)
@@ -377,29 +378,32 @@ class MainWindow(QMainWindow):
         self.lista.blockSignals(True)
         self.lista.clear()
         riga_target = 0
-        for i, (id_, nome, cognome, _, scadenza, da_pagare) in enumerate(
+        for i, (id_, nome, cognome, _, scadenza, stato_pag) in enumerate(
                 carica_persone(self.ricerca.text(), self.ordinamento.currentText(), self.crescente)):
             item = QListWidgetItem(f"{cognome} {nome}")
             item.setData(Qt.UserRole, (id_, nome, cognome))
 
+            # Rettangolo rosso se il certificato è scaduto o non è stato inserito, giallo se sta per scadere
             giorni = giorni_a_scadenza(scadenza)
-            if giorni is None:
-                cert = None
-            elif giorni < 0:
+            if giorni is None or giorni < 0:
                 cert = "scaduto"
             elif giorni <= GIORNI_PREAVVISO:
                 cert = "in_scadenza"
             else:
                 cert = None
             item.setData(RUOLO_CERT, cert)
-            item.setData(RUOLO_DA_PAGARE, bool(da_pagare))
+            # Pallino pieno se c'è un pagamento da fare oppure se il tipo di abbonamento non è stato inserito
+            item.setData(RUOLO_DA_PAGARE, stato_pag != "ok")
 
             info = []
-            if cert == "scaduto":
+            if giorni is None:
+                info.append("Certificato non inserito")
+            elif giorni < 0:
                 info.append("Certificato scaduto")
             elif cert == "in_scadenza":
                 info.append("Certificato in scadenza")
-            info.append("Pagamenti da fare" if da_pagare else "Pagamenti in regola")
+            info.append({"ok": "Pagamenti in regola", "ritardo": "Pagamenti da fare",
+                         "senza_abbonamento": "Abbonamento non inserito"}[stato_pag])
             item.setToolTip("\n".join(info))
 
             self.lista.addItem(item)
@@ -421,8 +425,25 @@ class MainWindow(QMainWindow):
     # Dettaglio
     # ------------------------------------------------------------------
     def mostra_dettaglio(self, item, _prev=None):
-        self.persona_id = item.data(Qt.UserRole)[0] if item is not None else None
+        nuovo = item.data(Qt.UserRole)[0] if item is not None else None
+        cambiata = nuovo != self.persona_id
+        self.persona_id = nuovo
+        # Cambiando persona si torna alla stagione corrente; dopo una modifica resta quella che si stava guardando
+        self._popola_stagioni(mantieni=not cambiata)
         self._ricarica_dettaglio()
+
+    def _popola_stagioni(self, mantieni):
+        """Riempie il menu delle stagioni: dalla corrente fino a quella in cui la persona è stata creata."""
+        precedente = self.combo_stagione.currentData() if mantieni else None
+        corrente = stagione_di(date.today())
+        self.combo_stagione.blockSignals(True)
+        self.combo_stagione.clear()
+        if self.persona_id is not None:
+            for st in stagioni_disponibili(self.persona_id):
+                self.combo_stagione.addItem(etichetta_stagione(st) + (" (corrente)" if st == corrente else ""), st)
+            indice = self.combo_stagione.findData(precedente) if precedente is not None else -1
+            self.combo_stagione.setCurrentIndex(max(indice, 0))
+        self.combo_stagione.blockSignals(False)
 
     def _stagione_scelta(self):
         return self.combo_stagione.currentData()
@@ -430,6 +451,8 @@ class MainWindow(QMainWindow):
     def _ricarica_dettaglio(self):
         if self.persona_id is None:
             self.nome_completo = ""
+            self.nome_persona = ""
+            self.cognome_persona = ""
             self.scadenza_iso = None
             self.pag = None
             self.quote = []
@@ -441,36 +464,39 @@ class MainWindow(QMainWindow):
             self.l_tipo_info.setText("")
             self.l_pagamento.setText("")
             self.tab_bonifici.setRowCount(0)
+            self.tab_bonifici.setVisible(False)
             self._aggiorna_pulsanti()
             return
 
-        nome, cognome, modifica, scadenza, pag = carica_dettaglio(self.persona_id, self._stagione_scelta())
+        nome, cognome, creazione, modifica, scadenza, pag = carica_dettaglio(self.persona_id, self._stagione_scelta())
         self.nome_completo = f"{nome} {cognome}"
         self.nome_persona, self.cognome_persona = nome, cognome
         self.scadenza_iso = scadenza
         self.pag = pag
         self.l_nome.setText(self.nome_completo)
-        self.l_modifica.setText(f"Ultima modifica: {fmt(modifica)}")
-        self.l_scadenza.setText(fmt(scadenza) if scadenza else "Non impostata")
+        self.l_modifica.setText(f"Creata il {fmt(creazione)}   ·   Ultima modifica: {fmt(modifica)}")
+        self.l_scadenza.setText(fmt(scadenza) if scadenza else "Non inserito")
         self._mostra_stato_certificato(scadenza)
-        self.l_tipo.setText(pag["tipo"] or "Nessun abbonamento")
-        self.l_tipo_info.setText(self._info_abbonamento(pag))
+        # La scheda "Abbonamento" mostra sempre il tipo attuale, qualunque stagione si stia guardando
+        self.l_tipo.setText(pag["tipo_attuale"] or "Non inserito")
+        self.l_tipo_info.setText(self._info_abbonamento(pag["tipo_attuale"]))
         self._mostra_pagamenti(pag)
         self._aggiorna_pulsanti()
 
-    def _info_abbonamento(self, pag):
-        """Riga di spiegazione sotto il tipo di abbonamento."""
-        if pag["tipo"] is None:
-            return "Imposta il tipo per poter registrare i bonifici"
-        scadenze = [scad.strftime("%d/%m") for _, scad, _, _ in pag["righe"]]
-        if pag["tipo"] == "Annuale":
+    def _info_abbonamento(self, tipo):
+        """Riga di spiegazione sotto il tipo di abbonamento (con le scadenze della stagione corrente)."""
+        if tipo is None:
+            return "Imposta il tipo per poter controllare i pagamenti"
+        corrente = stagione_di(date.today())
+        scadenze = [scadenza_rata(corrente, n).strftime("%d/%m") for n in (1, 2, 3)]
+        if tipo == "Annuale":
             return f"Un solo bonifico, entro il {scadenze[0]}"
         return "3 rate: " + " · ".join(scadenze)
 
     def _mostra_stato_certificato(self, scadenza):
         giorni = giorni_a_scadenza(scadenza)
         if giorni is None:
-            self._colora(self.l_stato, "Nessun certificato registrato", PALETTE["TESTO2"])
+            self._colora(self.l_stato, "Certificato non inserito", PALETTE["ERRORE"])
         elif giorni < 0:
             self._colora(self.l_stato, "Certificato scaduto", PALETTE["ERRORE"])
         elif giorni <= GIORNI_PREAVVISO:
@@ -484,32 +510,41 @@ class MainWindow(QMainWindow):
         label.setStyleSheet(f"color:{colore}; font-weight:700;")
 
     def _mostra_pagamenti(self, pag):
-        self.tab_bonifici.setRowCount(0)
-        self.quote = []
-        if pag["tipo"] is None:
-            self._colora(self.l_pagamento, pag["messaggio"], PALETTE["TESTO2"])
-            return
-        self._colora(self.l_pagamento, pag["messaggio"],
-                     PALETTE["ERRORE"] if pag["in_ritardo"] else PALETTE["OK"])
+        """Tabella dei bonifici della stagione scelta. Stagione corrente: quote dovute (con stato) e bonifici
+        'altro'. Stagioni passate: solo l'elenco dei bonifici registrati."""
+        if not pag["corrente"]:
+            colore = PALETTE["TESTO2"]
+        elif pag["tipo_attuale"] is None:
+            colore = PALETTE["ATTENZIONE"]
+        else:
+            colore = PALETTE["ERRORE"] if pag["in_ritardo"] else PALETTE["OK"]
+        self._colora(self.l_pagamento, pag["messaggio"], colore)
 
-        righe = pag["righe"]
-        self.tab_bonifici.setRowCount(len(righe))
-        for r, (etichetta, scad, data_bonifico, stato) in enumerate(righe):
-            rata = 0 if pag["tipo"] == "Annuale" else r + 1
-            self.quote.append((rata, data_bonifico))
-            celle = [etichetta, scad.strftime("%d/%m/%Y"), fmt(data_bonifico), stato]
+        self.quote = list(pag["righe"])
+        self.tab_bonifici.clearSelection()
+        self.tab_bonifici.setRowCount(len(self.quote))
+        self.tab_bonifici.setVisible(bool(self.quote))
+        for r, riga in enumerate(self.quote):
+            celle = [
+                riga.quota,
+                riga.scadenza.strftime("%d/%m/%Y") if riga.scadenza else "-",
+                fmt(riga.data),
+                riga.etichetta or "-",
+                riga.stato,
+            ]
             for c, testo in enumerate(celle):
                 cella = QTableWidgetItem(testo)
-                if c == 3:
-                    cella.setForeground(QColor(COLORI_STATO[stato]))
+                if c == 4:
+                    cella.setForeground(QColor(COLORI_STATO[riga.stato]))
                     f = cella.font()
                     f.setBold(True)
                     cella.setFont(f)
                 self.tab_bonifici.setItem(r, c, cella)
-        self.tab_bonifici.setFixedHeight(ALTEZZA_INTESTAZIONE + ALTEZZA_RIGA * len(righe) + 4)
+        visibili = min(len(self.quote), RIGHE_VISIBILI)
+        self.tab_bonifici.setFixedHeight(ALTEZZA_INTESTAZIONE + ALTEZZA_RIGA * visibili + 4)
 
     def _quota_selezionata(self):
-        """(rata, data_bonifico o None) della riga selezionata nella tabella, oppure None."""
+        """La Riga selezionata nella tabella dei pagamenti, oppure None."""
         righe = self.tab_bonifici.selectionModel().selectedRows()
         if not righe or righe[0].row() >= len(self.quote):
             return None
@@ -517,17 +552,17 @@ class MainWindow(QMainWindow):
 
     def _aggiorna_pulsanti(self):
         ha_persona = self.persona_id is not None
-        ha_abbonamento = ha_persona and self.pag is not None and self.pag["tipo"] is not None
-        sel = self._quota_selezionata() if ha_persona else None
+        ha_abbonamento = ha_persona and self.pag is not None and self.pag["tipo_attuale"] is not None
+        riga = self._quota_selezionata() if ha_persona else None
         self.btn_elimina_persona.setEnabled(ha_persona)
         self.btn_nome.setEnabled(ha_persona)
         self.btn_scadenza.setEnabled(ha_persona)
         self.btn_abbonamento.setEnabled(ha_persona)
         self.btn_abbonamento.setToolTip("Cambia il tipo di abbonamento" if ha_abbonamento else "Imposta l'abbonamento")
         self.combo_stagione.setEnabled(ha_persona)
-        self.btn_aggiungi.setEnabled(ha_abbonamento)
-        self.btn_modifica.setEnabled(bool(sel and sel[1]))
-        self.btn_elimina.setEnabled(bool(sel and sel[1]))
+        self.btn_aggiungi.setEnabled(ha_persona)  # "Altro" si può sempre registrare
+        self.btn_modifica.setEnabled(bool(riga and riga.id is not None))
+        self.btn_elimina.setEnabled(bool(riga and riga.id is not None))
 
     # ------------------------------------------------------------------
     # Azioni dell'utente
@@ -592,37 +627,38 @@ class MainWindow(QMainWindow):
             self._dopo_modifica()
 
     def aggiungi_bonifico(self):
-        if self.persona_id is None or self.pag is None or self.pag["tipo"] is None:
+        if self.persona_id is None:
             return
-        # propone la prima quota ancora senza bonifico
-        proposta = next((rata for rata, data in self.quote if data is None), self.quote[0][0])
-        dlg = DialogBonifico(self, self.persona_id, self.nome_completo, self._stagione_scelta(),
-                             self.pag["tipo"] == "Annuale", proposta)
-        if dlg.exec():
+        stagione = self._stagione_scelta()
+        quote = quote_possibili(self.persona_id, stagione)
+        riga = self._quota_selezionata()
+        proposta = riga.rata if riga is not None and riga.id is None else None  # una quota non ancora pagata selezionata
+        if DialogBonifico(self, self.persona_id, self.nome_completo, stagione, quote, proposta).exec():
             self._dopo_modifica()
 
     def modifica_bonifico(self):
-        sel = self._quota_selezionata()
-        if self.persona_id is None or not sel or not sel[1]:
+        riga = self._quota_selezionata()
+        if self.persona_id is None or riga is None or riga.id is None:
             return
-        rata, data = sel
-        if DialogModificaBonifico(self, self.persona_id, self._stagione_scelta(), rata, data).exec():
+        dlg = DialogModificaBonifico(self, riga.id, riga.quota, self._stagione_scelta(), riga.data, riga.etichetta)
+        if dlg.exec():
             self._dopo_modifica()
 
     def elimina_bonifico_selezionato(self):
-        sel = self._quota_selezionata()
-        if self.persona_id is None or not sel or not sel[1]:
+        riga = self._quota_selezionata()
+        if self.persona_id is None or riga is None or riga.id is None:
             return
-        rata, data = sel
-        nome_quota = "annuale" if rata == 0 else f"della rata {rata}"
+        descrizione = f"{riga.quota.lower()} del {fmt(riga.data)}"
+        if riga.etichetta:
+            descrizione += f" («{riga.etichetta}»)"
         if not self._conferma(
             "Elimina bonifico",
-            f"Eliminare il bonifico {nome_quota} del {fmt(data)} di {self.nome_completo}?",
+            f"Eliminare il bonifico {descrizione} di {self.nome_completo}?",
             "Elimina",
         ):
             return
         try:
-            elimina_bonifico(self.persona_id, self._stagione_scelta(), rata)
+            elimina_bonifico(riga.id)
         except ErroreDati as e:
             QMessageBox.warning(self, "Operazione non consentita", str(e))
             return

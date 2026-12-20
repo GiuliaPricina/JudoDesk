@@ -1,4 +1,4 @@
-"""Widget riutilizzabili dell'interfaccia."""
+# Widget riutilizzabili dell'interfaccia.
 from datetime import date
 
 from PySide6.QtCore import Qt, QRectF, QPointF, QPoint, QSize, QDate, QLocale, QTimer
@@ -48,32 +48,28 @@ def _icona(disegna, colore, spessore=2.0):
     return QIcon(pm)
 
 
-def icona_lente(colore="#6b7690"):
-    """Lente di ingrandimento (barra di ricerca)."""
+def icona_lente(colore="#6b7690"): # Lente di ingrandimento (barra di ricerca).
     def disegna(p):
         p.drawEllipse(QRectF(2.5, 2.5, 10, 10))
         p.drawLine(QPointF(10.5, 10.5), QPointF(15.5, 15.5))
     return _icona(disegna, colore)
 
 
-def icona_piu(colore="#ffffff"):
-    """Simbolo + (nuova persona)."""
+def icona_piu(colore="#ffffff"): # Simbolo + (nuova persona).
     def disegna(p):
         p.drawLine(QPointF(9, 3.5), QPointF(9, 14.5))
         p.drawLine(QPointF(3.5, 9), QPointF(14.5, 9))
     return _icona(disegna, colore)
 
 
-def icona_x(colore="#ffffff"):
-    """Piccola x (svuota la ricerca)."""
+def icona_x(colore="#ffffff"): #Piccola x (svuota la ricerca).
     def disegna(p):
         p.drawLine(QPointF(5, 5), QPointF(13, 13))
         p.drawLine(QPointF(13, 5), QPointF(5, 13))
     return _icona(disegna, colore, 1.8)
 
 
-def icona_freccia(su=True, colore="#ffffff"):
-    """Freccia verso l'alto (ordine crescente) o verso il basso (decrescente)."""
+def icona_freccia(su=True, colore="#ffffff"): #Freccia verso l'alto (ordine crescente) o verso il basso (decrescente).
     def disegna(p):
         if su:
             p.drawLine(QPointF(9, 15), QPointF(9, 3.5))
@@ -84,8 +80,7 @@ def icona_freccia(su=True, colore="#ffffff"):
     return _icona(disegna, colore)
 
 
-def icona_modifica(colore="#4a7bd0"):
-    """Taccuino con una penna (modifica un dato)."""
+def icona_modifica(colore="#4a7bd0"): # Taccuino con una penna (modifica un dato).
     def disegna(p):
         c = QColor(colore)
         # taccuino con le righe e gli anelli della spirale a sinistra
@@ -112,8 +107,7 @@ def icona_modifica(colore="#4a7bd0"):
     return _icona(disegna, colore)
 
 
-def icona_calendario(colore="#4a7bd0"):
-    """Calendario (apre la scelta della data)."""
+def icona_calendario(colore="#4a7bd0"): # Calendario (apre la scelta della data).
     def disegna(p):
         p.drawRoundedRect(QRectF(2.5, 4, 13, 11.5), 2, 2)
         p.drawLine(QPointF(2.5, 7.8), QPointF(15.5, 7.8))

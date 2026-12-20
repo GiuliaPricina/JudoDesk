@@ -1,7 +1,6 @@
-"""Aspetto grafico dell'applicazione: palette colori e foglio di stile (QSS).
+# Aspetto grafico dell'applicazione: palette colori e foglio di stile (QSS).
 
-Per cambiare i colori basta modificare la palette qui sotto: tutta l'interfaccia si adegua.
-"""
+# Per cambiare i colori basta modificare la palette qui sotto: tutta l'interfaccia si adegua.
 import os
 import struct
 import tempfile
@@ -132,7 +131,7 @@ def _crea_freccia(colore, nome_file):
     """Disegna la freccetta dei menu a tendina in un piccolo PNG nella cartella temporanea.
     Ritorna il percorso, oppure None se non è possibile scrivere il file."""
     try:
-        w, h, sub = 14, 9, 4  # dimensioni e sovracampionamento per i bordi morbidi
+        w, h, sub = 14, 9, 4  # dimensioni (larghezza e altezza) e sovracampionamento per i bordi morbidi
         r, g, b = (int(colore[i:i + 2], 16) for i in (1, 3, 5))
         righe = bytearray()
         for y in range(h):
@@ -163,7 +162,7 @@ def _crea_freccia(colore, nome_file):
         return None
 
 
-def _costruisci():
+def _costruisci(): # prende la string precedente e inserisce la palette al posto pei segnaposto
     qss = _QSS
     freccia = _crea_freccia(PALETTE["TESTO2"], "judodesk_freccia.png")
     freccia_chiara = _crea_freccia("#dbe5fa", "judodesk_freccia_chiara.png")

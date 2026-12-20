@@ -10,14 +10,10 @@ from PySide6.QtWidgets import (
 
 from database import (
     ErroreDati, aggiungi_persona, modifica_nome_persona, aggiorna_scadenza_certificato,
-    imposta_abbonamento, aggiungi_bonifico, modifica_data_bonifico,
+    imposta_abbonamento, aggiungi_bonifico, modifica_bonifico,
 )
 from pagamenti import etichetta_stagione
 from widgets import CampoData
-
-
-def _nome_quota(rata):
-    return "Annuale" if rata == 0 else f"Rata {rata}"
 
 
 class _Dialogo(QDialog):
@@ -135,44 +131,47 @@ class DialogAbbonamento(_Dialogo):
 
 
 class DialogBonifico(_Dialogo):
-    def __init__(self, parent, persona_id, nome, stagione, annuale, rata_proposta):
+    def __init__(self, parent, persona_id, nome, stagione, quote, rata_proposta=None):
+        """quote: lista di (numero rata, nome) che si possono registrare ora (la fornisce quote_possibili)."""
         super().__init__(
             parent, "Nuovo bonifico",
-            f"Bonifico di {nome} per la stagione {etichetta_stagione(stagione)}. "
-            "Le rate vanno registrate in ordine: prima la 1, poi la 2, poi la 3.",
+            f"Bonifico di {nome} per la stagione {etichetta_stagione(stagione)}. Le rate vanno registrate in ordine. "
+            "«Altro» serve per un pagamento non dovuto all'abbonamento che vuoi solo ricordare: se ne possono "
+            "registrare quanti si vuole.",
         )
         self.persona_id = persona_id
         self.stagione = stagione
         self.rata = QComboBox()
-        if annuale:
-            self.rata.addItem("Annuale", 0)
-        else:
-            for n in (1, 2, 3):
-                self.rata.addItem(f"Rata {n}", n)
-        indice = self.rata.findData(rata_proposta)
-        if indice >= 0:
-            self.rata.setCurrentIndex(indice)
+        for numero, testo in quote:
+            self.rata.addItem(testo, numero)
+        indice = self.rata.findData(rata_proposta) if rata_proposta is not None else -1
+        self.rata.setCurrentIndex(max(indice, 0))
         self.data = CampoData(None)  # oggi
+        self.etichetta = QLineEdit()
+        self.etichetta.setPlaceholderText("Facoltativa, per riconoscere il bonifico")
         self.form.addRow("Quota", self.rata)
         self.form.addRow("Data del bonifico", self.data)
+        self.form.addRow("Etichetta", self.etichetta)
         self.data.metti_a_fuoco()
 
     def esegui(self):
-        aggiungi_bonifico(self.persona_id, self.stagione, self.rata.currentData(), self.data.valore())
+        aggiungi_bonifico(self.persona_id, self.stagione, self.rata.currentData(), self.data.valore(),
+                          self.etichetta.text())
 
 
 class DialogModificaBonifico(_Dialogo):
-    def __init__(self, parent, persona_id, stagione, rata, data_attuale):
+    def __init__(self, parent, bonifico_id, quota, stagione, data_attuale, etichetta_attuale):
         super().__init__(
-            parent, "Modifica data bonifico",
-            f"{_nome_quota(rata)} della stagione {etichetta_stagione(stagione)}.",
+            parent, "Modifica bonifico",
+            f"{quota} della stagione {etichetta_stagione(stagione)}.",
         )
-        self.persona_id = persona_id
-        self.stagione = stagione
-        self.rata = rata
+        self.bonifico_id = bonifico_id
         self.data = CampoData(data_attuale)
+        self.etichetta = QLineEdit(etichetta_attuale or "")
+        self.etichetta.setPlaceholderText("Facoltativa, per riconoscere il bonifico")
         self.form.addRow("Data del bonifico", self.data)
+        self.form.addRow("Etichetta", self.etichetta)
         self.data.metti_a_fuoco()
 
     def esegui(self):
-        modifica_data_bonifico(self.persona_id, self.stagione, self.rata, self.data.valore())
+        modifica_bonifico(self.bonifico_id, self.data.valore(), self.etichetta.text())

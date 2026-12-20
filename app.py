@@ -11,7 +11,7 @@ def main():
     init_db()
     app = QApplication(sys.argv)
     app.setStyle("Fusion")  # aspetto uguale su tutti i sistemi
-    app.setStyleSheet(STILE)
+    app.setStyleSheet(STILE) # applica qualcosa di simile ai css
     w = MainWindow()
     w.showMaximized()  # la finestra si apre a schermo intero
     sys.exit(app.exec())
