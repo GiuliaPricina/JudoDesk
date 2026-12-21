@@ -1,13 +1,15 @@
-# Widget riutilizzabili dell'interfaccia.
+"""Widget riutilizzabili dell'interfaccia."""
+import math
 from datetime import date
 
 from PySide6.QtCore import Qt, QRectF, QPointF, QPoint, QSize, QDate, QLocale, QTimer
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
-    QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QStyle, QStyledItemDelegate, QWidget, QLineEdit,
+    QHBoxLayout, QStyle, QStyledItemDelegate, QWidget, QLineEdit,
     QToolButton, QMenu, QWidgetAction, QCalendarWidget,
 )
 
+import config
 from database import ErroreDati
 from tema import PALETTE
 from utils import leggi_data, testo_data
@@ -15,19 +17,6 @@ from utils import leggi_data, testo_data
 # Dati che la finestra associa a ogni riga della lista (oltre al testo)
 RUOLO_CERT = int(Qt.UserRole) + 1        # "scaduto", "in_scadenza" oppure None
 RUOLO_DA_PAGARE = int(Qt.UserRole) + 2   # True se c'è un pagamento da fare (pallino pieno)
-
-
-class PopupMenu(QFrame):
-    """Piccolo popup sotto il cerchietto, con due pulsanti (per ora senza azione)."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent, Qt.Popup)
-        self.setObjectName("popup")
-        lay = QVBoxLayout(self)
-        self.btn1 = QPushButton("Pulsante 1")
-        self.btn2 = QPushButton("Pulsante 2")
-        lay.addWidget(self.btn1)
-        lay.addWidget(self.btn2)
 
 
 # --- Icone disegnate a codice (nessun file immagine da distribuire) ---
@@ -48,28 +37,32 @@ def _icona(disegna, colore, spessore=2.0):
     return QIcon(pm)
 
 
-def icona_lente(colore="#6b7690"): # Lente di ingrandimento (barra di ricerca).
+def icona_lente(colore="#6b7690"):
+    """Lente di ingrandimento (barra di ricerca)."""
     def disegna(p):
         p.drawEllipse(QRectF(2.5, 2.5, 10, 10))
         p.drawLine(QPointF(10.5, 10.5), QPointF(15.5, 15.5))
     return _icona(disegna, colore)
 
 
-def icona_piu(colore="#ffffff"): # Simbolo + (nuova persona).
+def icona_piu(colore="#ffffff"):
+    """Simbolo + (nuova persona)."""
     def disegna(p):
         p.drawLine(QPointF(9, 3.5), QPointF(9, 14.5))
         p.drawLine(QPointF(3.5, 9), QPointF(14.5, 9))
     return _icona(disegna, colore)
 
 
-def icona_x(colore="#ffffff"): #Piccola x (svuota la ricerca).
+def icona_x(colore="#ffffff"):
+    """Piccola x (svuota la ricerca)."""
     def disegna(p):
         p.drawLine(QPointF(5, 5), QPointF(13, 13))
         p.drawLine(QPointF(13, 5), QPointF(5, 13))
     return _icona(disegna, colore, 1.8)
 
 
-def icona_freccia(su=True, colore="#ffffff"): #Freccia verso l'alto (ordine crescente) o verso il basso (decrescente).
+def icona_freccia(su=True, colore="#ffffff"):
+    """Freccia verso l'alto (ordine crescente) o verso il basso (decrescente)."""
     def disegna(p):
         if su:
             p.drawLine(QPointF(9, 15), QPointF(9, 3.5))
@@ -80,7 +73,8 @@ def icona_freccia(su=True, colore="#ffffff"): #Freccia verso l'alto (ordine cres
     return _icona(disegna, colore)
 
 
-def icona_modifica(colore="#4a7bd0"): # Taccuino con una penna (modifica un dato).
+def icona_modifica(colore="#4a7bd0"):
+    """Taccuino con una penna (modifica un dato)."""
     def disegna(p):
         c = QColor(colore)
         # taccuino con le righe e gli anelli della spirale a sinistra
@@ -107,7 +101,30 @@ def icona_modifica(colore="#4a7bd0"): # Taccuino con una penna (modifica un dato
     return _icona(disegna, colore)
 
 
-def icona_calendario(colore="#4a7bd0"): # Calendario (apre la scelta della data).
+def icona_ingranaggio(colore="#ffffff"):
+    """Rotellina dentata (impostazioni)."""
+    def disegna(p):
+        centro, punti = QPointF(9, 9), []
+        for k in range(8):                      # 8 denti
+            for angolo, raggio in ((-12, 5.7), (-7, 8.0), (7, 8.0), (12, 5.7)):
+                a = math.radians(k * 45 + angolo - 90)
+                punti.append(QPointF(centro.x() + raggio * math.cos(a), centro.y() + raggio * math.sin(a)))
+        p.drawPolygon(QPolygonF(punti))
+        p.drawEllipse(centro, 2.4, 2.4)
+    return _icona(disegna, colore, 1.6)
+
+
+def icona_download(colore="#ffffff"):
+    """Freccia che scende dentro un vassoio (scarica un file)."""
+    def disegna(p):
+        p.drawLine(QPointF(9, 2.5), QPointF(9, 11.5))
+        p.drawPolyline(QPolygonF([QPointF(5, 7.8), QPointF(9, 11.8), QPointF(13, 7.8)]))
+        p.drawPolyline(QPolygonF([QPointF(3, 11.5), QPointF(3, 15.5), QPointF(15, 15.5), QPointF(15, 11.5)]))
+    return _icona(disegna, colore)
+
+
+def icona_calendario(colore="#4a7bd0"):
+    """Calendario (apre la scelta della data)."""
     def disegna(p):
         p.drawRoundedRect(QRectF(2.5, 4, 13, 11.5), 2, 2)
         p.drawLine(QPointF(2.5, 7.8), QPointF(15.5, 7.8))
@@ -140,7 +157,7 @@ class DelegatoPersona(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         # larghezza 0: la riga prende tutta la larghezza disponibile della lista, qualunque essa sia
-        return QSize(0, 54)
+        return QSize(0, round(54 * config.fattore_font()))
 
     def paint(self, painter, option, index):
         painter.save()
@@ -206,7 +223,8 @@ class CampoData(QWidget):
         self.btn.setObjectName("calendario")
         self.btn.setIcon(icona_calendario(PALETTE["ACCENTO"]))
         self.btn.setIconSize(ICONA_DIMENSIONE)
-        self.btn.setFixedSize(52, 52)
+        lato = round(52 * config.fattore_font())
+        self.btn.setFixedSize(lato, lato)
         self.btn.setCursor(Qt.PointingHandCursor)
         self.btn.setToolTip("Scegli dal calendario")
         self.btn.clicked.connect(self._apri_calendario)

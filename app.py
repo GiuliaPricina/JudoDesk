@@ -4,14 +4,15 @@ from PySide6.QtWidgets import QApplication
 
 from database import init_db
 from finestra import MainWindow
-from tema import STILE
+import config
+from tema import stile
 
 
 def main():
     init_db()
     app = QApplication(sys.argv)
     app.setStyle("Fusion")  # aspetto uguale su tutti i sistemi
-    app.setStyleSheet(STILE) # applica qualcosa di simile ai css
+    app.setStyleSheet(stile(config.dimensione_font()))
     w = MainWindow()
     w.showMaximized()  # la finestra si apre a schermo intero
     sys.exit(app.exec())

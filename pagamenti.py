@@ -7,7 +7,7 @@ Numero rata di un bonifico:
 from datetime import date
 from typing import NamedTuple, Optional
 
-from config import SCADENZE_RATE
+import config
 
 RATA_ANNUALE = 0
 RATA_ALTRO = 4
@@ -23,8 +23,11 @@ def etichetta_stagione(s):
 
 
 def scadenza_rata(stagione, n):
-    """Data di scadenza della rata n (1..3) della stagione. Per l'annuale si usa la rata 1."""
-    mese, giorno = SCADENZE_RATE[max(n, 1) - 1]
+    """Data di scadenza della rata n (1..3) della stagione, secondo le cadenze impostate dall'utente.
+    Per n = 0 (abbonamento annuale) è l'inizio della stagione, il 1° settembre."""
+    if n == RATA_ANNUALE:
+        return date(stagione, 9, 1)
+    mese, giorno = config.scadenze_rate()[n - 1]
     anno = stagione if mese >= 9 else stagione + 1
     return date(anno, mese, giorno)
 
@@ -89,14 +92,14 @@ def stato_pagamento(con, persona_id, oggi=None, stagione=None):
     return _corrente(s, tipo_attuale, annuale, registrati, oggi)
 
 
-def _riga_registrata(id_, rata, data, etichetta, s):
-    scadenza = None if rata == RATA_ALTRO else scadenza_rata(s, rata)
+def _riga_registrata(id_, rata, data, etichetta, scadenza=None):
     return Riga(id_, rata, nome_quota(rata), scadenza, data, etichetta or "", "Pagato")
 
 
 def _storico(s, tipo_attuale, registrati):
     """Stagione passata: elenco dei bonifici registrati."""
-    righe = [_riga_registrata(i, r, d, e, s) for i, r, d, e in registrati]
+    # nello storico non si mostrano le scadenze: le cadenze possono essere cambiate nel tempo
+    righe = [_riga_registrata(i, r, d, e) for i, r, d, e in registrati]
     rate_presenti = {r for _, r, _, _ in registrati if r != RATA_ALTRO}
     if RATA_ANNUALE in rate_presenti:
         tipo = "Annuale"
@@ -120,12 +123,12 @@ def _storico(s, tipo_attuale, registrati):
 def _corrente(s, tipo_attuale, annuale, registrati, oggi):
     """Stagione corrente: controllo dei bonifici dovuti."""
     per_rata = {r: (i, d, e) for i, r, d, e in registrati if r != RATA_ALTRO}
-    altri = [_riga_registrata(i, r, d, e, s) for i, r, d, e in registrati if r == RATA_ALTRO]
+    altri = [_riga_registrata(i, r, d, e) for i, r, d, e in registrati if r == RATA_ALTRO]
     risultato = {"tipo": tipo_attuale, "tipo_attuale": tipo_attuale, "stagione": s, "corrente": True}
 
     if annuale is None:
         # nessun abbonamento: si mostrano solo i bonifici registrati
-        righe = [_riga_registrata(i, r, d, e, s) for i, r, d, e in registrati]
+        righe = [_riga_registrata(i, r, d, e, None if r == RATA_ALTRO else scadenza_rata(s, r)) for i, r, d, e in registrati]
         return {**risultato, "righe": righe, "in_ritardo": False, "prossima": None,
                 "messaggio": "Nessun abbonamento registrato"}
 
@@ -134,7 +137,7 @@ def _corrente(s, tipo_attuale, annuale, registrati, oggi):
     prossima = None
 
     if annuale:
-        scad = scadenza_rata(s, 1)
+        scad = scadenza_rata(s, RATA_ANNUALE)  # inizio della stagione
         id_, data, et = per_rata.get(RATA_ANNUALE, (None, None, ""))
         if data:
             stato = "Pagato"

@@ -1,7 +1,9 @@
-# Aspetto grafico dell'applicazione: palette colori e foglio di stile (QSS).
+"""Aspetto grafico dell'applicazione: palette colori e foglio di stile (QSS).
 
-# Per cambiare i colori basta modificare la palette qui sotto: tutta l'interfaccia si adegua.
+Per cambiare i colori basta modificare la palette qui sotto: tutta l'interfaccia si adegua.
+"""
 import os
+import re
 import struct
 import tempfile
 import zlib
@@ -39,13 +41,11 @@ QLabel { background: transparent; }
 QFrame#header { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 @HEADER1, stop:1 @HEADER2); border: none; }
 QLabel#titoloApp { color: white; font-size: 27px; font-weight: 700; }
 
-/* --- controlli nella barra blu: +, ordinamento, direzione, ricerca, cerchio --- */
+/* --- controlli nella barra blu: +, ordinamento, direzione, ricerca, impostazioni, download --- */
 QToolButton#cerchioPiu { background: white; border: none; border-radius: 21px; }
 QToolButton#cerchioPiu:hover { background: @ACCENTO_CHIARO; }
-QToolButton#cerchio { background: transparent; border: 2px solid white; border-radius: 21px; }
-QToolButton#cerchio:hover { background: rgba(255, 255, 255, 22%); }
-QToolButton#direzione { background: transparent; border: none; border-radius: 8px; }
-QToolButton#direzione:hover { background: rgba(255, 255, 255, 22%); }
+QToolButton#direzione, QToolButton#strumento { background: transparent; border: none; border-radius: 10px; }
+QToolButton#direzione:hover, QToolButton#strumento:hover { background: rgba(255, 255, 255, 22%); }
 QLineEdit#ricerca, QComboBox#ordinamento { background: transparent; color: white; border: none; border-bottom: 2px solid rgba(255, 255, 255, 45%); border-radius: 0; padding: 8px 6px; }
 QLineEdit#ricerca:focus, QComboBox#ordinamento:focus { border: none; border-bottom: 2px solid white; }
 QLineEdit#ricerca { placeholder-text-color: rgba(255, 255, 255, 65%); selection-background-color: rgba(255, 255, 255, 35%); }
@@ -59,7 +59,6 @@ QToolButton#modifica:disabled { background: #f0f2f7; }
 
 /* --- riquadri e testi --- */
 QFrame#card { background: @CARD; border: 1px solid @BORDO; border-radius: 12px; }
-QFrame#popup { background: @CARD; border: 1px solid @BORDO; border-radius: 10px; }
 QLabel#titoloSezione { color: @TESTO2; font-size: 13px; font-weight: 700; }
 QLabel#nomeGrande { font-size: 29px; font-weight: 700; }
 QLabel#valore { font-size: 20px; font-weight: 600; }
@@ -104,6 +103,8 @@ QDialog QPushButton { font-size: 17px; padding: 12px 28px; min-width: 110px; }
 QLineEdit[errore="true"] { border: 2px solid @ERRORE; background: @ERRORE_CHIARO; }
 QToolButton#calendario { background: white; border: 1px solid @BORDO; border-radius: 9px; }
 QToolButton#calendario:hover { background: @ACCENTO_CHIARO; }
+QDialog QRadioButton { font-size: 17px; spacing: 10px; }
+QDialog QLabel#sezione { font-size: 13px; font-weight: 700; color: @TESTO2; }
 QMessageBox QLabel { font-size: 17px; }
 QMessageBox QPushButton { font-size: 16px; padding: 10px 26px; min-width: 100px; }
 
@@ -131,7 +132,7 @@ def _crea_freccia(colore, nome_file):
     """Disegna la freccetta dei menu a tendina in un piccolo PNG nella cartella temporanea.
     Ritorna il percorso, oppure None se non è possibile scrivere il file."""
     try:
-        w, h, sub = 14, 9, 4  # dimensioni (larghezza e altezza) e sovracampionamento per i bordi morbidi
+        w, h, sub = 14, 9, 4  # dimensioni e sovracampionamento per i bordi morbidi
         r, g, b = (int(colore[i:i + 2], 16) for i in (1, 3, 5))
         righe = bytearray()
         for y in range(h):
@@ -162,7 +163,9 @@ def _crea_freccia(colore, nome_file):
         return None
 
 
-def _costruisci(): # prende la string precedente e inserisce la palette al posto pei segnaposto
+def stile(dimensione=15):
+    """Il foglio di stile dell'applicazione. 'dimensione' è la grandezza in px del testo normale (di default 15):
+    tutte le altre grandezze dei caratteri (titoli, popup...) si ingrandiscono o riducono in proporzione."""
     qss = _QSS
     freccia = _crea_freccia(PALETTE["TESTO2"], "judodesk_freccia.png")
     freccia_chiara = _crea_freccia("#dbe5fa", "judodesk_freccia_chiara.png")
@@ -173,7 +176,9 @@ def _costruisci(): # prende la string precedente e inserisce la palette al posto
     # si sostituiscono prima i nomi più lunghi (ACCENTO_SCURO prima di ACCENTO)
     for nome in sorted(PALETTE, key=len, reverse=True):
         qss = qss.replace("@" + nome, PALETTE[nome])
-    return qss
+    # tutte le dimensioni dei caratteri in proporzione a quella base
+    fattore = dimensione / 15
+    return re.sub(r"font-size:\s*(\d+)px", lambda m: f"font-size: {round(int(m.group(1)) * fattore)}px", qss)
 
 
-STILE = _costruisci()
+STILE = stile()

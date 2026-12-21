@@ -3,6 +3,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import date, timedelta
 
+import config
 from config import DB_PATH
 from pagamenti import (
     stagione_di, etichetta_stagione, scadenza_rata, stato_pagamento, nome_quota, RATA_ANNUALE, RATA_ALTRO,
@@ -202,7 +203,7 @@ def _inserisci_pagamenti_esempio(con):  # Assegna un abbonamento e dei bonifici 
         # stagioni passate (dalla creazione): il tipo di abbonamento cambia da una stagione all'altra
         for st in range(stagione_di(creazione), s):
             if (i + st) % 2 == 0:
-                inserisci(st, RATA_ANNUALE, scadenza_rata(st, 1) + ritardo)
+                inserisci(st, RATA_ANNUALE, scadenza_rata(st, RATA_ANNUALE) + ritardo)
             else:
                 for n in (1, 2, 3):
                     inserisci(st, n, scadenza_rata(st, n) + ritardo)
@@ -524,3 +525,76 @@ def quote_possibili(persona_id, stagione):
             quote.append((prossima, nome_quota(prossima)))
     quote.append((RATA_ALTRO, nome_quota(RATA_ALTRO)))
     return quote
+
+
+# --- Letture per i PDF ---
+def stagioni_con_dati():
+    """Stagioni (anno di inizio) per cui può esserci qualcosa da scaricare, dalla corrente alla più vecchia
+    (quella della persona creata per prima o del bonifico più vecchio)."""
+    con = sqlite3.connect(DB_PATH)
+    creazione = con.execute("SELECT MIN(data_creazione) FROM persone").fetchone()[0]
+    piu_vecchia = con.execute("SELECT MIN(stagione) FROM bonifici").fetchone()[0]
+    con.close()
+    corrente = stagione_di(date.today())
+    prima = corrente
+    if creazione:
+        prima = min(prima, stagione_di(date.fromisoformat(creazione)))
+    if piu_vecchia is not None:
+        prima = min(prima, piu_vecchia)
+    return list(range(corrente, prima - 1, -1))
+
+
+def bonifici_stagione(stagione, ordine="persona"):
+    """Tutti i bonifici di una stagione come (cognome, nome, quota, data, etichetta).
+    ordine="persona": in ordine alfabetico di persona e poi per quota e data.
+    ordine="data": dal bonifico più vecchio al più recente (a parità di data, in ordine alfabetico)."""
+    if ordine not in ("persona", "data"):
+        raise ValueError(f"Ordine non valido: {ordine}")
+    persona = "p.cognome COLLATE NOCASE, p.nome COLLATE NOCASE"
+    ordinamento = f"b.data, {persona}, b.rata, b.id" if ordine == "data" else f"{persona}, b.rata, b.data, b.id"
+    con = sqlite3.connect(DB_PATH)
+    righe = con.execute(
+        "SELECT p.cognome, p.nome, b.rata, b.data, b.etichetta FROM bonifici b "
+        f"JOIN persone p ON p.id = b.persona_id WHERE b.stagione=? ORDER BY {ordinamento}", (stagione,),
+    ).fetchall()
+    con.close()
+    return [(c, n, nome_quota(r), d, e or "") for c, n, r, d, e in righe]
+
+
+def certificati_da_segnalare():
+    """Ritorna (scaduti, in_scadenza):
+      scaduti     -> [(cognome, nome, data di scadenza)], dal più scaduto al meno scaduto
+      in_scadenza -> [(cognome, nome, data di scadenza, giorni mancanti)], dal più vicino al più lontano
+    'In scadenza' = scade entro i giorni di preavviso impostati (oggi compreso). Chi non ha il certificato
+    inserito non compare in nessuno dei due elenchi."""
+    oggi = date.today()
+    soglia = config.giorni_preavviso()
+    con = sqlite3.connect(DB_PATH)
+    righe = con.execute(
+        "SELECT cognome, nome, scadenza_certificato FROM persone WHERE scadenza_certificato IS NOT NULL").fetchall()
+    con.close()
+    scaduti, in_scadenza = [], []
+    for cognome, nome, iso in righe:
+        d = date.fromisoformat(iso)
+        giorni = (d - oggi).days
+        if giorni < 0:
+            scaduti.append((cognome, nome, d))
+        elif giorni <= soglia:
+            in_scadenza.append((cognome, nome, d, giorni))
+    chiave = lambda r: (r[2], r[0].casefold(), r[1].casefold())
+    return sorted(scaduti, key=chiave), sorted(in_scadenza, key=chiave)
+
+
+def persone_in_ritardo():
+    """Persone con un pagamento già dovuto e non fatto nella stagione corrente:
+    [(cognome, nome, [quote mancanti])], in ordine alfabetico. Es. ('Rossi', 'Mario', ['Rata 1', 'Rata 2'])."""
+    oggi = date.today()
+    con = sqlite3.connect(DB_PATH)
+    risultato = []
+    for id_, nome, cognome in con.execute("SELECT id, nome, cognome FROM persone").fetchall():
+        pag = stato_pagamento(con, id_, oggi)
+        if pag["in_ritardo"]:
+            mancanti = [r.quota for r in pag["righe"] if r.stato in ("In ritardo", "Scaduto")]
+            risultato.append((cognome, nome, mancanti))
+    con.close()
+    return sorted(risultato, key=lambda r: (r[0].casefold(), r[1].casefold()))

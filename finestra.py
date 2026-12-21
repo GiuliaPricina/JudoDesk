@@ -4,32 +4,36 @@ from datetime import date
 from PySide6.QtCore import Qt, QPoint
 from PySide6.QtGui import QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QComboBox, QToolButton,
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QComboBox, QToolButton,
     QListWidget, QListWidgetItem, QListView, QLabel, QSplitter, QFrame, QPushButton, QScrollArea,
     QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QMessageBox,
 )
 
-from config import COLORI_STATO, ORDINAMENTI, GIORNI_PREAVVISO
+import config
+from config import COLORI_STATO, ORDINAMENTI
 from database import (
     carica_persone, carica_dettaglio, tutti_i_nomi, stagioni_disponibili, quote_possibili,
     elimina_persona, elimina_bonifico, ErroreDati,
 )
 from dialoghi import (
     DialogNuovaPersona, DialogScadenzaCertificato, DialogAbbonamento,
-    DialogBonifico, DialogModificaBonifico, DialogModificaNome,
+    DialogBonifico, DialogModificaBonifico, DialogModificaNome, DialogImpostazioni, DialogEsporta,
 )
 from pagamenti import etichetta_stagione, stagione_di, scadenza_rata
-from tema import PALETTE
+from tema import PALETTE, stile
 from utils import fmt, giorni_a_scadenza
 from widgets import (
-    PopupMenu, DelegatoPersona, RUOLO_CERT, RUOLO_DA_PAGARE, ICONA_DIMENSIONE,
-    icona_lente, icona_piu, icona_x, icona_freccia, icona_modifica,
+    DelegatoPersona, RUOLO_CERT, RUOLO_DA_PAGARE, ICONA_DIMENSIONE,
+    icona_lente, icona_piu, icona_x, icona_freccia, icona_modifica, icona_ingranaggio, icona_download,
 )
 
 
-ALTEZZA_INTESTAZIONE = 40   # tabella dei bonifici
-ALTEZZA_RIGA = 44
-RIGHE_VISIBILI = 8          # oltre questo numero di righe la tabella scorre
+RIGHE_VISIBILI = 8          # oltre questo numero di righe la tabella dei bonifici scorre
+
+
+def _px(n):
+    """Una misura fissa (in px) in proporzione alla dimensione dei caratteri scelta nelle impostazioni."""
+    return round(n * config.fattore_font())
 
 
 class MainWindow(QMainWindow):
@@ -47,6 +51,7 @@ class MainWindow(QMainWindow):
         self.pag = None       # risultato di stato_pagamento
         self.quote = []       # righe (Riga) della tabella dei pagamenti mostrata
         self.crescente = True  # direzione dell'ordinamento (la imposta la barra in alto)
+        self._bottoni_modifica = []  # pulsanti taccuino+penna (si ridimensionano con i caratteri)
         self._ordine_corrente = None
 
         centrale = QWidget()
@@ -73,8 +78,8 @@ class MainWindow(QMainWindow):
         root.addWidget(corpo, 1)
 
         # --- Collegamenti ---
-        self.popup = PopupMenu(self)
-        self.cerchio.clicked.connect(self.mostra_popup)
+        self.btn_impostazioni.clicked.connect(self.apri_impostazioni)
+        self.btn_download.clicked.connect(self.apri_esportazione)
         self.ricerca.textChanged.connect(lambda _: self.aggiorna_lista())
         self.ordinamento.activated.connect(self._scelto_ordinamento)
         self.btn_direzione.clicked.connect(self._inverti_direzione)
@@ -91,6 +96,7 @@ class MainWindow(QMainWindow):
         self.btn_elimina.clicked.connect(self.elimina_bonifico_selezionato)
         self.tab_bonifici.itemSelectionChanged.connect(self._aggiorna_pulsanti)
 
+        self._applica_dimensioni()
         self.aggiorna_lista()
         # la lista parte larga quanto serve per il nome più lungo; si può comunque allargare trascinando il bordo
         self.split.setSizes([self.colonna_lista.minimumWidth(), 10000])
@@ -105,11 +111,34 @@ class MainWindow(QMainWindow):
             b.setProperty("ruolo", ruolo)
         return b
 
+    def _strumento(self, icona, tooltip):
+        """Pulsante con la sola icona, per la barra blu."""
+        b = QToolButton()
+        b.setObjectName("strumento")
+        b.setIcon(icona)
+        b.setIconSize(ICONA_DIMENSIONE)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setToolTip(tooltip)
+        return b
+
+    def _applica_dimensioni(self):
+        """Imposta le grandezze fisse (barra, pulsanti, tabella) in proporzione ai caratteri scelti."""
+        self.header.setFixedHeight(_px(76))
+        for b in (self.btn_nuova, self.btn_impostazioni, self.btn_download):
+            b.setFixedSize(_px(42), _px(42))
+        self.btn_direzione.setFixedSize(_px(40), _px(40))
+        for b in self._bottoni_modifica:
+            b.setFixedSize(_px(42), _px(42))
+        self.ricerca.setMinimumWidth(_px(140))
+        self.ricerca.setMaximumWidth(_px(230))
+        self.tab_bonifici.horizontalHeader().setFixedHeight(_px(40))
+        self.tab_bonifici.verticalHeader().setDefaultSectionSize(_px(44))
+
     def _bottone_modifica(self, tooltip):
         """Pulsante quadrato con il disegno di un taccuino con una penna."""
         b = QToolButton()
         b.setObjectName("modifica")
-        b.setFixedSize(42, 42)
+        self._bottoni_modifica.append(b)
         b.setIcon(icona_modifica(PALETTE["ACCENTO"]))
         b.setIconSize(ICONA_DIMENSIONE)
         b.setCursor(Qt.PointingHandCursor)
@@ -131,9 +160,10 @@ class MainWindow(QMainWindow):
         return l
 
     def _crea_header(self):
-        """Fascia blu in alto: a sinistra gli strumenti (nuova persona, ordinamento, ricerca, cerchio),
+        """Fascia blu in alto: a sinistra gli strumenti (nuova persona, ordinamento, ricerca, impostazioni, download),
         a destra il nome dell'applicazione."""
         header = QFrame()
+        self.header = header
         header.setObjectName("header")
         header.setFixedHeight(76)
         lay = QHBoxLayout(header)
@@ -182,16 +212,15 @@ class MainWindow(QMainWindow):
         self.ricerca.setMinimumWidth(140)
         self.ricerca.setMaximumWidth(230)
 
-        # cerchio con i pulsanti
-        self.cerchio = QToolButton()
-        self.cerchio.setObjectName("cerchio")
-        self.cerchio.setFixedSize(42, 42)
-        self.cerchio.setCursor(Qt.PointingHandCursor)
+        # impostazioni (ingranaggio) e download del PDF
+        self.btn_impostazioni = self._strumento(icona_ingranaggio("#ffffff"), "Impostazioni")
+        self.btn_download = self._strumento(icona_download("#ffffff"), "Scarica un PDF")
 
         lay.addWidget(self.btn_nuova)
         lay.addLayout(gruppo_ordine)
         lay.addWidget(self.ricerca, 1)
-        lay.addWidget(self.cerchio)
+        lay.addWidget(self.btn_impostazioni)
+        lay.addWidget(self.btn_download)
         lay.addStretch(1)
 
         titolo = QLabel("JudoDesk")
@@ -301,9 +330,9 @@ class MainWindow(QMainWindow):
         self.tab_bonifici = QTableWidget(0, 5)
         self.tab_bonifici.setHorizontalHeaderLabels(["Quota", "Scadenza", "Bonifico del", "Etichetta", "Stato"])
         self.tab_bonifici.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.tab_bonifici.horizontalHeader().setFixedHeight(ALTEZZA_INTESTAZIONE)
+        self.tab_bonifici.horizontalHeader().setFixedHeight(_px(40))
         self.tab_bonifici.verticalHeader().setVisible(False)
-        self.tab_bonifici.verticalHeader().setDefaultSectionSize(ALTEZZA_RIGA)
+        self.tab_bonifici.verticalHeader().setDefaultSectionSize(_px(44))
         self.tab_bonifici.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.tab_bonifici.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.tab_bonifici.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -330,11 +359,20 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Lista
     # ------------------------------------------------------------------
-    def mostra_popup(self):
-        self.popup.adjustSize()
-        pos = self.cerchio.mapToGlobal(QPoint(self.cerchio.width() - self.popup.width(), self.cerchio.height() + 4))
-        self.popup.move(pos)
-        self.popup.show()
+    def apri_impostazioni(self):
+        if DialogImpostazioni(self).exec():
+            self._applica_impostazioni()
+
+    def apri_esportazione(self):
+        DialogEsporta(self).exec()
+
+    def _applica_impostazioni(self):
+        """Dopo aver cambiato le impostazioni: caratteri, grandezze, colori della lista e controlli dei pagamenti."""
+        QApplication.instance().setStyleSheet(stile(config.dimensione_font()))
+        self._applica_dimensioni()
+        self.lista.scheduleDelayedItemsLayout()   # le righe della lista cambiano altezza con i caratteri
+        self.aggiorna_lista()                     # ricalcola la larghezza, i colori (preavviso) e i ritardi (rate)
+        self.split.setSizes([self.colonna_lista.minimumWidth(), 10000])
 
     def _aggiorna_icona_direzione(self):
         self.btn_direzione.setIcon(icona_freccia(self.crescente, "#ffffff"))
@@ -387,7 +425,7 @@ class MainWindow(QMainWindow):
             giorni = giorni_a_scadenza(scadenza)
             if giorni is None or giorni < 0:
                 cert = "scaduto"
-            elif giorni <= GIORNI_PREAVVISO:
+            elif giorni <= config.giorni_preavviso():
                 cert = "in_scadenza"
             else:
                 cert = None
@@ -490,7 +528,7 @@ class MainWindow(QMainWindow):
         corrente = stagione_di(date.today())
         scadenze = [scadenza_rata(corrente, n).strftime("%d/%m") for n in (1, 2, 3)]
         if tipo == "Annuale":
-            return f"Un solo bonifico, entro il {scadenze[0]}"
+            return f"Un solo bonifico, entro il {scadenza_rata(corrente, 0).strftime('%d/%m')}"
         return "3 rate: " + " · ".join(scadenze)
 
     def _mostra_stato_certificato(self, scadenza):
@@ -499,7 +537,7 @@ class MainWindow(QMainWindow):
             self._colora(self.l_stato, "Certificato non inserito", PALETTE["ERRORE"])
         elif giorni < 0:
             self._colora(self.l_stato, "Certificato scaduto", PALETTE["ERRORE"])
-        elif giorni <= GIORNI_PREAVVISO:
+        elif giorni <= config.giorni_preavviso():
             quando = "Scade oggi" if giorni == 0 else "Scade domani" if giorni == 1 else f"In scadenza tra {giorni} giorni"
             self._colora(self.l_stato, quando, PALETTE["ATTENZIONE"])
         else:
@@ -541,7 +579,7 @@ class MainWindow(QMainWindow):
                     cella.setFont(f)
                 self.tab_bonifici.setItem(r, c, cella)
         visibili = min(len(self.quote), RIGHE_VISIBILI)
-        self.tab_bonifici.setFixedHeight(ALTEZZA_INTESTAZIONE + ALTEZZA_RIGA * visibili + 4)
+        self.tab_bonifici.setFixedHeight(_px(40) + _px(44) * visibili + 4)
 
     def _quota_selezionata(self):
         """La Riga selezionata nella tabella dei pagamenti, oppure None."""

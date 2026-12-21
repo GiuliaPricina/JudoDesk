@@ -1,23 +1,26 @@
-# Piccole funzioni di formattazione per mostrare le date.
+"""Piccole funzioni di formattazione per mostrare le date."""
 import re
 from datetime import date
 
 
-def fmt(iso): #Da '2026-12-01' a '01/12/2026' ('-' se la data manca o non è valida).
+def fmt(iso):
+    """Da '2026-12-01' a '01/12/2026' ('-' se la data manca o non è valida)."""
     try:
         return date.fromisoformat(iso).strftime("%d/%m/%Y")
     except (TypeError, ValueError):
         return "-"
 
 
-def giorni_a_scadenza(iso): #Giorni da oggi alla data (negativi se è passata). None se la data manca o non è valida.
+def giorni_a_scadenza(iso):
+    """Giorni da oggi alla data (negativi se è passata). None se la data manca o non è valida."""
     try:
         return (date.fromisoformat(iso) - date.today()).days
     except (TypeError, ValueError):
         return None
 
 
-def testo_data(d): #Da un oggetto date a 'gg/mm/aaaa'.
+def testo_data(d):
+    """Da un oggetto date a 'gg/mm/aaaa'."""
     return d.strftime("%d/%m/%Y")
 
 
@@ -45,3 +48,20 @@ def leggi_data(testo):
         return date(anno, mese, giorno)
     except ValueError:
         return None
+
+
+def leggi_giorno_mese(testo):
+    """Legge 'gg/mm' scritto a mano (anche 1/9, 01-09, 1.9, 0109) e ritorna (mese, giorno), oppure None.
+    Il 29 febbraio non è ammesso: non esiste ogni anno."""
+    parti = [p for p in re.split(r"\D+", (testo or "").strip()) if p]
+    if len(parti) == 1 and len(parti[0]) in (3, 4):  # cifre attaccate: 0109, 109
+        s = parti[0]
+        parti = [s[:-2], s[-2:]]
+    if len(parti) != 2 or not all(len(p) <= 2 for p in parti):
+        return None
+    giorno, mese = int(parti[0]), int(parti[1])
+    try:
+        date(2001, mese, giorno)  # 2001 non è bisestile
+    except ValueError:
+        return None
+    return mese, giorno
