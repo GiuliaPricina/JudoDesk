@@ -7,11 +7,11 @@ così l'utente può correggere senza ricominciare.
 import os
 from datetime import date
 
-from PySide6.QtCore import QStandardPaths, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt, QSize, QStandardPaths, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QFormLayout, QLabel, QLineEdit, QComboBox, QDialogButtonBox, QMessageBox,
-    QRadioButton, QFileDialog, QPushButton,
+    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit, QComboBox, QDialogButtonBox, QMessageBox,
+    QRadioButton, QFileDialog, QPushButton, QScrollArea, QWidget, QFrame,
 )
 
 import config
@@ -26,14 +26,43 @@ from utils import leggi_giorno_mese
 from widgets import CampoData
 
 
-class _Dialogo(QDialog):
-    """Base comune: titolo, descrizione, un form per i campi e i pulsanti Salva/Annulla."""
+class _AreaScorrevole(QScrollArea):
+    """Area che si allarga quanto serve al contenuto, ma non oltre lo schermo: se non basta, scorre."""
 
-    def __init__(self, parent, titolo, descrizione=""):
+    def __init__(self, contenuto, larghezza_minima):
+        super().__init__()
+        self.larghezza_minima = larghezza_minima  # larghezza che avrà il contenuto: serve a contare le righe dei testi a capo
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        contenuto.setObjectName("dettaglioInterno")  # sfondo trasparente (vedi tema.py)
+        self.setWidget(contenuto)
+
+    def sizeHint(self):
+        contenuto = self.widget()
+        barra = self.verticalScrollBar().sizeHint().width()
+        larghezza = max(self.larghezza_minima, contenuto.minimumSizeHint().width() + barra)
+        if contenuto.hasHeightForWidth():
+            altezza = contenuto.heightForWidth(larghezza - barra)
+        else:
+            altezza = contenuto.sizeHint().height()
+        schermo = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        # il resto della finestra (titolo, testo, pulsanti, margini) occupa circa 210 px con i caratteri normali
+        # e un po' di più con quelli grandi
+        massimo = int(schermo.height() * 0.92) - round(135 + 80 * config.fattore_font())
+        altezza = max(220, min(altezza, massimo))
+        return QSize(larghezza, altezza)
+
+
+class _Dialogo(QDialog):
+    """Base comune: titolo, descrizione, un form per i campi e i pulsanti Salva/Annulla.
+    Con colonne=2 i campi sono su due colonne affiancate (self.form e self.form2), per le finestre alte."""
+
+    def __init__(self, parent, titolo, descrizione="", colonne=1, proporzioni=(1, 1)):
         super().__init__(parent)
         self.setWindowTitle(titolo)
         self.setModal(True)
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(560 if colonne == 1 else 800)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(30, 28, 30, 24)
@@ -51,7 +80,24 @@ class _Dialogo(QDialog):
         self.form = QFormLayout()
         self.form.setSpacing(14)
         self.form.setVerticalSpacing(16)
-        lay.addLayout(self.form)
+        if colonne == 1:
+            lay.addLayout(self.form)
+        else:
+            self.form2 = QFormLayout()
+            self.form2.setSpacing(14)
+            self.form2.setVerticalSpacing(16)
+            # se non c'è abbastanza spazio (caratteri molto grandi) l'etichetta passa sopra al suo campo
+            self.form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            self.form2.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            contenuto = QWidget()
+            riga = QHBoxLayout(contenuto)
+            riga.setContentsMargins(0, 0, 0, 0)
+            riga.setSpacing(48)
+            riga.addLayout(self.form, proporzioni[0])
+            riga.addLayout(self.form2, proporzioni[1])
+            riga.setAlignment(self.form, Qt.AlignTop)
+            riga.setAlignment(self.form2, Qt.AlignTop)
+            lay.addWidget(_AreaScorrevole(contenuto, 800 - 60))  # 60 = margini a destra e a sinistra
 
         box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         salva = box.button(QDialogButtonBox.Save)
@@ -66,7 +112,31 @@ class _Dialogo(QDialog):
 
     def showEvent(self, evento):
         super().showEvent(evento)
-        self.adjustSize()  # ricalcola l'altezza dei testi su più righe
+        self._adatta()  # ricalcola l'altezza dei testi su più righe
+        self._dentro_lo_schermo(centra=True)
+
+    def riadatta(self):
+        """Ricalcola la dimensione dopo che righe o testi sono cambiati, restando dentro lo schermo."""
+        self._adatta()
+        self._dentro_lo_schermo(centra=False)
+
+    def _adatta(self):
+        """Dà alla finestra la dimensione che serve al contenuto (adjustSize di Qt la limiterebbe a 2/3 dello schermo)."""
+        misure = self.sizeHint().expandedTo(self.minimumSizeHint())
+        if self.layout() is not None and self.layout().hasHeightForWidth():
+            misure.setHeight(self.layout().totalHeightForWidth(misure.width()))
+        schermo = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        self.resize(misure.boundedTo(QSize(schermo.width() - 40, schermo.height() - 40)))
+
+    def _dentro_lo_schermo(self, centra):
+        """Centra la finestra su quella principale (se richiesto) e la tiene tutta dentro lo schermo."""
+        schermo = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        g = self.frameGeometry()
+        if centra and self.parentWidget() is not None:
+            g.moveCenter(self.parentWidget().frameGeometry().center())
+        g.moveLeft(max(schermo.left(), min(g.left(), schermo.right() - g.width() + 1)))
+        g.moveTop(max(schermo.top(), min(g.top(), schermo.bottom() - g.height() + 1)))
+        self.move(g.topLeft())
 
     def esegui(self):
         raise NotImplementedError
@@ -199,8 +269,10 @@ class DialogImpostazioni(_Dialogo):
     DIMENSIONI = [("Piccola", 13), ("Normale", 15), ("Grande", 17), ("Molto grande", 20), ("Enorme", 24)]
 
     def __init__(self, parent):
-        super().__init__(parent, "Impostazioni", "Le modifiche si applicano subito e restano salvate.")
+        super().__init__(parent, "Impostazioni", "Le modifiche si applicano subito e restano salvate.",
+                         colonne=2, proporzioni=(2, 3))
 
+        # colonna di sinistra: scadenza delle rate
         self.form.addRow(self._sezione("Scadenza delle rate"))
         self.rate = []
         for n, (mese, giorno) in enumerate(config.scadenze_rate(), start=1):
@@ -212,21 +284,24 @@ class DialogImpostazioni(_Dialogo):
                                     "durante la stagione (da settembre ad agosto)."))
         self.form.addRow(self._nota("L'abbonamento annuale scade all'inizio della stagione, il 1° settembre."))
 
-        self.form.addRow(self._sezione("Aspetto"))
+        # colonna di destra: aspetto e certificato medico
+        self.form2.addRow(self._sezione("Aspetto"))
         self.font = QComboBox()
+        self.font.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # il testo non deve restare tagliato
+        self.font.setMinimumContentsLength(16)  # spazio per «Molto grande (20 px)»: il menu non va mai ristretto
         for nome, px in self.DIMENSIONI:
             self.font.addItem(f"{nome} ({px} px)", px)
-        self.form.addRow("Caratteri", self.font)
+        self.form2.addRow("Caratteri", self.font)
 
-        self.form.addRow(self._sezione("Certificato medico"))
+        self.form2.addRow(self._sezione("Certificato medico"))
         self.preavviso = QLineEdit()
-        self.form.addRow("Giorni di preavviso", self.preavviso)
-        self.form.addRow(self._nota("Il certificato risulta «in scadenza» quando mancano questi giorni o meno."))
+        self.form2.addRow("Giorni di preavviso", self.preavviso)
+        self.form2.addRow(self._nota("Il certificato risulta «in scadenza» quando mancano questi giorni o meno."))
 
         ripristina = QPushButton("Ripristina i valori predefiniti")
         ripristina.setMinimumHeight(round(46 * config.fattore_font()))  # non farlo schiacciare dal form
         ripristina.clicked.connect(lambda: self._riempi(config.PREDEFINITE))
-        self.form.addRow(ripristina)
+        self.form2.addRow(ripristina)
 
         self._riempi({"scadenze_rate": config.scadenze_rate(), "dimensione_font": config.dimensione_font(),
                       "giorni_preavviso": config.giorni_preavviso()})
@@ -325,7 +400,7 @@ class DialogEsporta(_Dialogo):
         else:
             testo = "Tutti i bonifici della stagione: persona, quota, data ed etichetta."
         self.spiegazione.setText(testo)
-        QTimer.singleShot(0, self.adjustSize)  # la finestra segue le righe mostrate o nascoste e il testo a capo
+        QTimer.singleShot(0, self.riadatta)  # la finestra segue le righe mostrate o nascoste e il testo a capo
 
     def esegui(self):
         stagione = self.stagione.currentData()

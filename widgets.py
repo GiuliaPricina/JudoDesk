@@ -2,8 +2,8 @@
 import math
 from datetime import date
 
-from PySide6.QtCore import Qt, QRectF, QPointF, QPoint, QSize, QDate, QLocale, QTimer
-from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtCore import Qt, QRect, QRectF, QPointF, QPoint, QSize, QDate, QLocale, QTimer
+from PySide6.QtGui import QColor, QFontMetrics, QGuiApplication, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QHBoxLayout, QStyle, QStyledItemDelegate, QWidget, QLineEdit,
     QToolButton, QMenu, QWidgetAction, QCalendarWidget,
@@ -265,7 +265,10 @@ class CampoData(QWidget):
         cal.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
         cal.setHorizontalHeaderFormat(QCalendarWidget.ShortDayNames)
         cal.setSelectedDate(QDate(attuale.year, attuale.month, attuale.day))
-        cal.setMinimumSize(QSize(400, 320))
+        schermo = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        margine = 16
+        # il calendario si rimpicciolisce solo se lo schermo è davvero piccolo
+        cal.setMinimumSize(QSize(min(400, schermo.width() - 2 * margine - 40), min(320, schermo.height() - 2 * margine - 40)))
 
         def scelta(qd):
             self.testo.setText(testo_data(qd.toPython()))
@@ -275,5 +278,19 @@ class CampoData(QWidget):
         azione = QWidgetAction(menu)
         azione.setDefaultWidget(cal)
         menu.addAction(azione)
-        larghezza = menu.sizeHint().width()
-        menu.exec(self.btn.mapToGlobal(QPoint(self.btn.width() - larghezza, self.btn.height() + 4)))
+
+        # Posizione: allineato a destra del pulsante, sotto di esso. Se sotto non c'è posto si apre sopra;
+        # in ogni caso resta a distanza dai bordi dello schermo (non resta "attaccato" al bordo in basso).
+        misure = menu.sizeHint()
+        bottone = QRect(self.btn.mapToGlobal(QPoint(0, 0)), self.btn.size())
+        x = bottone.right() - misure.width() + 1
+        x = max(schermo.left() + margine, min(x, schermo.right() - misure.width() - margine + 1))
+        sotto = bottone.bottom() + 4
+        sopra = bottone.top() - 4 - misure.height()
+        if sotto + misure.height() + margine <= schermo.bottom():
+            y = sotto
+        elif sopra >= schermo.top() + margine:
+            y = sopra
+        else:  # né sopra né sotto: al centro dello schermo
+            y = max(schermo.top() + margine, schermo.center().y() - misure.height() // 2)
+        menu.exec(QPoint(x, y))

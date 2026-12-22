@@ -27,3 +27,5 @@ cambio stagione -> come si resetta?
 ordinare bonifici per persona o per data? nel pdf
 
 mettere la data della creazione del pdf nel nome
+
+dimensione pop up
