@@ -203,3 +203,10 @@ python -m pip install pyside6 pyinstaller
 python app.py
 python -m PyInstaller --noconsole --onefile --clean --name JudoDesk --icon icona.ico app.py
 ```
+
+
+## Comandi per provare l'applicazione
+
+```powershell
+Remove-Item -Recurse -Force persone.db; python app.py
+```

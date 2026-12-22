@@ -1,10 +1,6 @@
-Remove-Item -Recurse -Force persone.db; python app.py
+
 
 visualizzare la data oppure i giorni rimanenti?
-
-mettere giorni di preavviso come modificabile
-
-spostare tutte le stringhe in config
 
 mettere ultima modifica automatica
 
@@ -25,7 +21,3 @@ una volta terminata una stagione scarichi il pdf e lo mandi per email e cancelli
 cambio stagione -> come si resetta?
 
 ordinare bonifici per persona o per data? nel pdf
-
-mettere la data della creazione del pdf nel nome
-
-dimensione pop up
