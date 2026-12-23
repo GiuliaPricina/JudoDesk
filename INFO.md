@@ -11,6 +11,8 @@ quando manca un'informazione allora da pallino pieno
 inserisci persona unica
 cambia nome e cognome
 
+ignora 29 febbraio?
+
 cambia data certidicato
 cambia tipo pagamento
 aggiungi bonifico unico (controllo con tipo pagamento)
@@ -26,19 +28,16 @@ ordinare bonifici per persona o per data? nel pdf
 
 Nei PDF dei certificati le persone **senza data** non compaiono (non c'è una scadenza da mostrare). dovrebbero rientrare negli scaduti
 
-anche negli ordinamenti -> senza data = scaduto
+anche negli ordinamenti -> mettere senza data = scaduto
 
 | File | Importa |
 |---|---|
-| `config.py`, `utils.py`, `tema.py` | nessun altro file del progetto |
-| `pagamenti.py` | `config` |
-| `database.py` | `config`, `pagamenti` |
-| `widgets.py` | `config`, `database`, `tema`, `utils` |
-| `esporta.py` | `config`, `database`, `pagamenti`, `tema`, `utils` |
-| `dialoghi.py` | `config`, `database`, `esporta`, `pagamenti`, `utils`, `widgets` |
-| `finestra.py` | `config`, `database`, `dialoghi`, `pagamenti`, `tema`, `utils`, `widgets` |
-
-
+| `utils.py`, `pagamenti.py` | nessun altro file del progetto |
+| `database.py` |  `pagamenti` |
+| `widgets.py` |  `database`, `utils` |
+| `esporta.py` |  `database`, `pagamenti`, `utils` |
+| `dialoghi.py` |  `database`, `esporta`, `pagamenti`, `utils`, `widgets` |
+| `finestra.py` |  `database`, `dialoghi`, `pagamenti`, `utils`, `widgets` |
 
 ---
 
@@ -46,8 +45,6 @@ anche negli ordinamenti -> senza data = scaduto
 
 | Voglio… | Dove intervenire |
 |---|---|
-| Cambiare un colore | `tema.py` → `PALETTE` |
-| Cambiare i valori predefiniti di rate, caratteri o preavviso | `config.py` → `PREDEFINITE` (oppure dall'ingranaggio) |
 | Aggiungere un modo di ordinare la lista | `config.py` → `ORDINAMENTI` e `database.py` → `carica_persone` (dizionario `chiavi`) |
 | Cambiare le regole di ritardo | `pagamenti.py` → `_corrente` |
 | Cambiare le regole per aggiungere/eliminare bonifici | `database.py` → `aggiungi_bonifico`, `elimina_bonifico`, `quote_possibili` |

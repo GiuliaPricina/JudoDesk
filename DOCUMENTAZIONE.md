@@ -35,7 +35,7 @@ Per fare una copia di sicurezza dei dati basta copiare `persone.db` (e, se si vu
 
 ### Primo avvio e dati d'esempio
 
-Se `persone.db` non esiste (o non contiene persone) il programma lo crea e inserisce **42 persone d'esempio** con certificati, abbonamenti e bonifici di vari tipi (anche di stagioni passate). Per iniziare con un database vuoto basta cancellare `persone.db` e poi eliminare le persone d'esempio dall'interfaccia, oppure sostituire i dati d'esempio (vedi [8](#8-come-modificare-il-programma)).
+Se `persone.db` non esiste (o non contiene persone) il programma lo crea e inserisce **42 persone d'esempio** con certificati, abbonamenti e bonifici di vari tipi (anche di stagioni passate). Per iniziare con un database vuoto basta cancellare `persone.db` e poi eliminare le persone d'esempio dall'interfaccia, oppure sostituire i dati d'esempio.
 
 ---
 
@@ -119,7 +119,7 @@ Compare a destra quando si seleziona una persona.
 
 **Abbonamento** — si imposta o si cambia il tipo (annuale / a rate). Se nella stagione corrente ci sono già bonifici dell'abbonamento (annuale o rate) il cambio è **bloccato con un avviso** che chiede di sistemare prima quei bonifici. I bonifici "altro" non bloccano il cambio. Il tipo scelto vale per la stagione corrente e per le prossime: **le stagioni passate non cambiano** (sono solo storico).
 
-**Bonifici** — si possono aggiungere, modificare (data ed etichetta) ed eliminare. Le regole sono nel [3](#3-le-regole-di-funzionamento).
+**Bonifici** — si possono aggiungere, modificare (data ed etichetta) ed eliminare.
 
 **Ultima modifica** — ogni operazione riuscita su una persona (creazione, nome, certificato, abbonamento, aggiunta/modifica/eliminazione di un bonifico) aggiorna automaticamente la data di ultima modifica.
 
@@ -279,7 +279,7 @@ Tiene i percorsi dei file, le impostazioni modificabili dall'utente e alcune cos
 - `DB_PATH` — percorso di `persone.db`.
 - `IMPOSTAZIONI_PATH` — percorso di `impostazioni.json`.
 - `FONT_BASE` (15) — dimensione dei caratteri su cui è disegnata l'interfaccia.
-- `PREDEFINITE` — i valori predefiniti delle tre impostazioni (vedi [§6](#6-il-file-delle-impostazioni)).
+- `PREDEFINITE` — i valori predefiniti delle tre impostazioni.
 - `LIMITI_FONT` (11, 26) e `LIMITI_PREAVVISO` (0, 365) — intervalli ammessi.
 - `COLORI_STATO` — colore del testo per ogni stato di una quota (*Pagato* verde, *Da pagare* grigio, *In ritardo* e *Scaduto* rosso).
 - `ORDINAMENTI` — dizionario con le quattro voci del menu di ordinamento e la loro direzione iniziale (`True` = crescente).

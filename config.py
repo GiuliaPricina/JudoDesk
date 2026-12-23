@@ -28,16 +28,16 @@ PREDEFINITE = {
 LIMITI_FONT = (11, 26)
 LIMITI_PREAVVISO = (0, 365)
 
-_impostazioni = {k: (list(map(list, v)) if isinstance(v, list) else v) for k, v in PREDEFINITE.items()}
+_impostazioni = {k: (list(map(list, v)) if isinstance(v, list) else v) for k, v in PREDEFINITE.items()} # copia di PREDEFINITE che può essere modificata senza toccare PREDEFINITE
 
 
 def ordine_nella_stagione(mese, giorno):
-    """Posizione di una data (mese, giorno) dentro la stagione, che va da settembre ad agosto."""
+    # se mese oltre agosto allora restituisce 0 (altrimenti  +1)
     return (0 if mese >= 9 else 1, mese, giorno)
 
 
 def scadenze_valide(scadenze):
-    """True se sono 3 coppie (mese, giorno) valide e in ordine cronologico dentro la stagione.
+    """controllo sulle 3 coppie di scadenze: ordinate e nei limiti del calendario.
     Il 29 febbraio non è ammesso (non esiste ogni anno)."""
     giorni_nel_mese = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
     try:
@@ -70,12 +70,12 @@ def _valide(dati):
 
 def carica_impostazioni():
     """Legge impostazioni.json (se manca o è rovinato si usano i valori predefiniti)."""
-    _impostazioni.update({k: (list(map(list, v)) if isinstance(v, list) else v) for k, v in PREDEFINITE.items()})
+    _impostazioni.update({k: (list(map(list, v)) if isinstance(v, list) else v) for k, v in PREDEFINITE.items()}) # ripristino dati
     try:
         with open(IMPOSTAZIONI_PATH, encoding="utf-8") as f:
-            dati = json.load(f)
+            dati = json.load(f) # apre json
         if isinstance(dati, dict):
-            _impostazioni.update(_valide(dati))
+            _impostazioni.update(_valide(dati)) # aggiorna
     except (OSError, ValueError):
         pass
 
@@ -86,7 +86,7 @@ def salva_impostazioni():
 
 
 def imposta(scadenze_rate=None, dimensione_font=None, giorni_preavviso=None):
-    """Cambia le impostazioni indicate e le salva su file. Ignora i valori non validi."""
+    """I tre parametri hanno valore predefinito None: questo permette di modificare anche una sola impostazione senza dover specificare le altre."""
     nuove = {}
     if scadenze_rate is not None:
         nuove["scadenze_rate"] = [list(x) for x in scadenze_rate]
